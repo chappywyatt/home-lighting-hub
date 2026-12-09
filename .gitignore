@@ -10,3 +10,4 @@ node_modules/
 *.db-shm
 secrets.json
 .env
+build/
