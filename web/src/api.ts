@@ -27,6 +27,8 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly detail: string,
+    /** The parsed JSON error body, when there was one. */
+    public readonly data?: unknown,
   ) {
     super(detail);
     this.name = "ApiError";
@@ -112,27 +114,28 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       setPin(pin);
       continue;
     }
-    if (!res.ok) throw new ApiError(res.status, await errorDetail(res));
+    if (!res.ok) {
+      const data = await res.json().catch(() => undefined);
+      throw new ApiError(res.status, errorDetail(res.status, data), data);
+    }
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   }
 }
 
-async function errorDetail(res: Response): Promise<string> {
-  try {
-    const data = (await res.json()) as { detail?: unknown };
-    if (typeof data.detail === "string") return data.detail;
-    if (Array.isArray(data.detail)) {
-      // FastAPI validation errors: [{msg, loc, ...}]
-      return data.detail
-        .map((d) => (d && typeof d === "object" && "msg" in d ? String(d.msg) : String(d)))
-        .join("; ");
-    }
-  } catch {
-    // Not JSON.
+function errorDetail(status: number, body: unknown): string {
+  const detail = body && typeof body === "object" ? (body as { detail?: unknown }).detail : undefined;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    // FastAPI validation errors: [{msg, loc, ...}]
+    return detail
+      .map((d) => (d && typeof d === "object" && "msg" in d ? String(d.msg) : String(d)))
+      .join("; ");
   }
-  return `Request failed (${res.status})`;
+  return `Request failed (${status})`;
 }
+
+const forceQuery = (force: boolean) => (force ? "?force=true" : "");
 
 // --- devices ----------------------------------------------------------------
 
@@ -153,7 +156,9 @@ export const getGroups = () => request<Group[]>("GET", "/groups");
 export const createGroup = (name: string) => request<Group>("POST", "/groups", { name });
 export const renameGroup = (id: number, name: string) =>
   request<Group>("PATCH", `/groups/${id}`, { name });
-export const deleteGroup = (id: number) => request<void>("DELETE", `/groups/${id}`);
+/** Without `force`, fails with 409 (ApiError.data.schedules) if schedules use the room. */
+export const deleteGroup = (id: number, force = false) =>
+  request<void>("DELETE", `/groups/${id}${forceQuery(force)}`);
 export const setGroupPower = (id: number, on: boolean) =>
   request<ActionResult>("POST", `/groups/${id}/power`, { on });
 
@@ -163,7 +168,9 @@ export const getScenes = () => request<Scene[]>("GET", "/scenes");
 export const createScene = (scene: SceneInput) => request<Scene>("POST", "/scenes", scene);
 export const updateScene = (id: number, scene: SceneInput) =>
   request<Scene>("PUT", `/scenes/${id}`, scene);
-export const deleteScene = (id: number) => request<void>("DELETE", `/scenes/${id}`);
+/** Without `force`, fails with 409 (ApiError.data.schedules) if schedules use the scene. */
+export const deleteScene = (id: number, force = false) =>
+  request<void>("DELETE", `/scenes/${id}${forceQuery(force)}`);
 /** Save the current state of every light in a room as a new scene. */
 export const captureScene = (name: string, group_id: number) =>
   request<Scene>("POST", "/scenes/capture", { name, group_id });

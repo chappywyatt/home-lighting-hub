@@ -220,7 +220,11 @@ def test_delete_group_unassigns_devices(client, living, conn):
         conn.execute(
             "INSERT INTO schedules(id, name, trigger, time, days, action, group_id) "
             "VALUES (1, 'off', 'fixed', '23:00', '[0]', 'off', 1)")
-    assert client.delete("/api/groups/1").status_code == 204
+    r = client.delete("/api/groups/1")
+    assert r.status_code == 409 and r.json()["schedules"] == ["off"]
+    assert "schedules" in r.json()["detail"]
+    assert len(client.get("/api/schedules").json()) == 1  # nothing deleted
+    assert client.delete("/api/groups/1?force=true").status_code == 204
     assert [d["group_id"] for d in client.get("/api/devices").json()] == [None, None]
     assert client.get("/api/groups").json() == []
     assert client.get("/api/schedules").json() == []
@@ -257,6 +261,23 @@ def test_scene_crud_and_apply(client, living, hub):
     assert client.delete(f"/api/scenes/{sid}").status_code == 204
     assert client.get("/api/scenes").json() == []
     assert client.delete(f"/api/scenes/{sid}").status_code == 404
+
+
+def test_delete_scene_used_by_schedules_needs_force(client, living, conn):
+    sid = client.post("/api/scenes", json={"name": "Evening",
+                                           "states": {"1": state()}}).json()["id"]
+    with conn:
+        conn.executemany(
+            "INSERT INTO schedules(name, trigger, time, days, action, scene_id, fade_minutes) "
+            "VALUES (?, 'fixed', '20:00', '[0]', ?, ?, ?)",
+            [("Dusk", "scene", sid, 0), ("Wind down", "fade", sid, 30)])
+    r = client.delete(f"/api/scenes/{sid}")
+    assert r.status_code == 409
+    assert r.json()["schedules"] == ["Dusk", "Wind down"]
+    assert len(client.get("/api/scenes").json()) == 1
+    assert client.delete(f"/api/scenes/{sid}?force=false").status_code == 409
+    assert client.delete(f"/api/scenes/{sid}?force=true").status_code == 204
+    assert client.get("/api/scenes").json() == [] and client.get("/api/schedules").json() == []
 
 
 def test_capture_scene(client, living, hub):

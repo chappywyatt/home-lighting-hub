@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from hub.api.deps import (Ctx, LightStateIn, get_ctx, is_unique_violation, not_found,
-                          require_row)
+                          require_row, schedules_in_use)
 from hub.models import LightState
 
 router = APIRouter()
@@ -90,8 +90,12 @@ def replace_scene(scene_id: int, body: SceneIn, ctx: Ctx = Depends(get_ctx)):
 
 
 @router.delete("/scenes/{scene_id}", status_code=204)
-def delete_scene(scene_id: int, ctx: Ctx = Depends(get_ctx)):
+def delete_scene(scene_id: int, force: bool = False, ctx: Ctx = Depends(get_ctx)):
     _scene(ctx, scene_id)
+    conflict = schedules_in_use(ctx.conn, "scene_id", scene_id, "scene", force)
+    if conflict is not None:
+        return conflict
+    # FK: schedules using this scene are deleted with it.
     with ctx.conn:
         ctx.conn.execute("DELETE FROM scenes WHERE id=?", (scene_id,))
     return Response(status_code=204)

@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { applyScene, deleteScene, getScenes, updateScene } from "../api";
-import { errorMessage, plural } from "../lib";
+import { blockingSchedules, errorMessage, plural } from "../lib";
 import type { Scene } from "../types";
 
-type RowMode = { kind: "view" } | { kind: "rename"; draft: string } | { kind: "confirm-delete" };
+type RowMode =
+  | { kind: "view" }
+  | { kind: "rename"; draft: string }
+  // `schedules`: set once the hub said deleting also deletes these schedules.
+  | { kind: "confirm-delete"; schedules?: string[] };
 
 export default function Scenes() {
   const [scenes, setScenes] = useState<Scene[] | null>(null);
@@ -54,11 +58,16 @@ export default function Scenes() {
     }
   }
 
-  async function remove(scene: Scene) {
+  async function remove(scene: Scene, force: boolean) {
     try {
-      await deleteScene(scene.id);
+      await (force ? deleteScene(scene.id, true) : deleteScene(scene.id));
       setScenes((prev) => (prev ?? []).filter((s) => s.id !== scene.id));
     } catch (e) {
+      const schedules = force ? null : blockingSchedules(e);
+      if (schedules) {
+        setMode(scene.id, { kind: "confirm-delete", schedules });
+        return;
+      }
       setMode(scene.id, { kind: "view" });
       say(scene.id, errorMessage(e));
     }
@@ -115,7 +124,11 @@ export default function Scenes() {
                   </div>
                   {mode.kind === "confirm-delete" ? (
                     <div className="form-actions">
-                      <span className="small">Delete this scene?</span>
+                      <span className="small">
+                        {mode.schedules
+                          ? `This also deletes schedules: ${mode.schedules.join(", ")}`
+                          : "Delete this scene?"}
+                      </span>
                       <button
                         type="button"
                         className="btn btn-quiet"
@@ -123,8 +136,12 @@ export default function Scenes() {
                       >
                         Keep
                       </button>
-                      <button type="button" className="btn btn-danger" onClick={() => void remove(scene)}>
-                        Delete
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        onClick={() => void remove(scene, mode.schedules !== undefined)}
+                      >
+                        {mode.schedules ? "Delete scene and schedules" : "Delete"}
                       </button>
                     </div>
                   ) : (

@@ -18,7 +18,7 @@ import {
   syncDevices,
   updateDevice,
 } from "../api";
-import { errorMessage } from "../lib";
+import { blockingSchedules, errorMessage } from "../lib";
 import type {
   Candidate,
   Device,
@@ -85,7 +85,11 @@ function ConfirmRow({
 
 // --- devices -----------------------------------------------------------------
 
-type RowMode = { kind: "view" } | { kind: "rename"; draft: string } | { kind: "confirm" };
+type RowMode =
+  | { kind: "view" }
+  | { kind: "rename"; draft: string }
+  // `schedules`: set once the hub said deleting also deletes these schedules.
+  | { kind: "confirm"; schedules?: string[] };
 
 function DeviceRow({
   device,
@@ -366,9 +370,16 @@ function Rooms({
     });
   };
 
-  const remove = (g: Group) =>
+  const remove = (g: Group, force: boolean) =>
     void run(async () => {
-      await deleteGroup(g.id);
+      try {
+        await (force ? deleteGroup(g.id, true) : deleteGroup(g.id));
+      } catch (e) {
+        const schedules = force ? null : blockingSchedules(e);
+        if (!schedules) throw e;
+        setMode(g.id, { kind: "confirm", schedules });
+        return;
+      }
       setGroups((all) => all.filter((x) => x.id !== g.id));
       onDevicesChanged(); // its devices are now unassigned
     });
@@ -408,9 +419,13 @@ function Rooms({
               <>
                 <span className="row-title">{g.name}</span>
                 <ConfirmRow
-                  question="Delete this room? Its lights become unassigned."
-                  action="Delete"
-                  onConfirm={() => remove(g)}
+                  question={
+                    mode.schedules
+                      ? `This also deletes schedules: ${mode.schedules.join(", ")}`
+                      : "Delete this room? Its lights stay in the hub without a room."
+                  }
+                  action={mode.schedules ? "Delete room and schedules" : "Delete"}
+                  onConfirm={() => remove(g, mode.schedules !== undefined)}
                   onCancel={() => setMode(g.id, { kind: "view" })}
                 />
               </>

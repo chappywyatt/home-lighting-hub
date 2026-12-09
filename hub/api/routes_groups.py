@@ -4,7 +4,8 @@ from dataclasses import asdict
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from hub.api.deps import Ctx, get_ctx, is_unique_violation, not_found, require_row
+from hub.api.deps import (Ctx, get_ctx, is_unique_violation, not_found, require_row,
+                          schedules_in_use)
 
 router = APIRouter()
 
@@ -53,8 +54,11 @@ def rename_group(group_id: int, body: GroupIn, ctx: Ctx = Depends(get_ctx)):
 
 
 @router.delete("/groups/{group_id}", status_code=204)
-def delete_group(group_id: int, ctx: Ctx = Depends(get_ctx)):
+def delete_group(group_id: int, force: bool = False, ctx: Ctx = Depends(get_ctx)):
     _group(ctx, group_id)
+    conflict = schedules_in_use(ctx.conn, "group_id", group_id, "room", force)
+    if conflict is not None:
+        return conflict
     # FKs: devices.group_id -> NULL, schedules on this group are deleted.
     with ctx.conn:
         ctx.conn.execute("DELETE FROM groups WHERE id=?", (group_id,))

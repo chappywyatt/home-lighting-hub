@@ -166,4 +166,30 @@ describe("Settings", () => {
     expect(within(results).getByText("Fail")).toBeInTheDocument();
     expect(within(results).getByText(/could not send command/)).toBeInTheDocument();
   });
+
+  it("deleting a room used by schedules names them and deletes on confirm", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getGroups).mockResolvedValue([{ id: 3, name: "Bedroom" }]);
+    vi.mocked(api.deleteGroup)
+      .mockRejectedValueOnce(
+        new ApiError(409, "Deleting this room also deletes these schedules: Lights out, Night", {
+          detail: "x",
+          schedules: ["Lights out", "Night"],
+        }),
+      )
+      .mockResolvedValueOnce(undefined);
+    render(<Settings />);
+
+    const row = await screen.findByRole("group", { name: "Bedroom" });
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    expect(within(row).getByText(/lights stay in the hub without a room/)).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    expect(api.deleteGroup).toHaveBeenLastCalledWith(3);
+    expect(
+      await within(row).findByText("This also deletes schedules: Lights out, Night"),
+    ).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Delete room and schedules" }));
+    expect(api.deleteGroup).toHaveBeenLastCalledWith(3, true);
+    expect(screen.queryByRole("group", { name: "Bedroom" })).not.toBeInTheDocument();
+  });
 });

@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Callable, Iterator, Literal
 
 from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from hub.actions import Actions
@@ -82,6 +83,18 @@ def require_row(conn: sqlite3.Connection, table: str, row_id: int, what: str) ->
     if row_id is None or not conn.execute(
             f"SELECT 1 FROM {table} WHERE id=?", (row_id,)).fetchone():
         raise not_found(what)
+
+
+def schedules_in_use(conn: sqlite3.Connection, column: str, row_id: int,
+                     what: str, force: bool) -> JSONResponse | None:
+    """409 naming the schedules that deleting this row would delete, unless `force`."""
+    names = [r[0] for r in conn.execute(
+        f"SELECT name FROM schedules WHERE {column}=? ORDER BY id", (row_id,))]
+    if not names or force:
+        return None
+    return JSONResponse(status_code=409, content={
+        "detail": f"Deleting this {what} also deletes these schedules: {', '.join(names)}",
+        "schedules": names})
 
 
 def is_unique_violation(e: sqlite3.IntegrityError) -> bool:

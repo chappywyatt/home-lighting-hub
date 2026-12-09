@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import Scenes from "./Scenes";
 
-vi.mock("../api", () => ({
+vi.mock("../api", async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import("../api")>()).ApiError,
   getScenes: vi.fn(),
   applyScene: vi.fn(),
   updateScene: vi.fn(),
@@ -37,5 +38,39 @@ describe("Scenes", () => {
 
     expect(api.applyScene).toHaveBeenCalledWith(5);
     expect(await within(row).findByText("Applied")).toBeInTheDocument();
+  });
+
+  it("deleting a scene used by schedules names them and deletes on confirm", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.deleteScene)
+      .mockRejectedValueOnce(
+        new api.ApiError(409, "Deleting this scene also deletes these schedules: Dusk", {
+          detail: "x",
+          schedules: ["Dusk"],
+        }),
+      )
+      .mockResolvedValueOnce(undefined);
+    render(<Scenes />);
+
+    const row = await screen.findByRole("group", { name: "Evening" });
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    expect(api.deleteScene).toHaveBeenLastCalledWith(5);
+    expect(await within(row).findByText("This also deletes schedules: Dusk")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Delete scene and schedules" }));
+    expect(api.deleteScene).toHaveBeenLastCalledWith(5, true);
+    expect(screen.queryByRole("group", { name: "Evening" })).not.toBeInTheDocument();
+  });
+
+  it("a scene not used by schedules is deleted at once", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.deleteScene).mockResolvedValueOnce(undefined);
+    render(<Scenes />);
+
+    const row = await screen.findByRole("group", { name: "Night light" });
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    expect(api.deleteScene).toHaveBeenCalledWith(6);
+    expect(screen.queryByRole("group", { name: "Night light" })).not.toBeInTheDocument();
   });
 });
