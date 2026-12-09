@@ -1,0 +1,12 @@
+{
+  "name": "Home Lights",
+  "short_name": "Lights",
+  "description": "Remote for the home lighting hub.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#16120e",
+  "background_color": "#16120e",
+  "icons": []
+}
