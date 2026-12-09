@@ -42,11 +42,34 @@ class DeviceManager:
             raise KeyError(device_id)
         return _row_to_device(r)
 
+    def forget(self, device_id: int) -> None:
+        """Drop the cached driver so the next call rebuilds it (new key/address)."""
+        self._drivers.pop(device_id, None)
+
     def _driver(self, device: Device) -> DeviceDriver:
-        drv = self._drivers.get(device.id)
-        if drv is None:
-            drv = self._drivers[device.id] = self.driver_factory(device)
+        ident = (device.address, device.version)
+        cached = self._drivers.get(device.id)
+        if cached is not None and cached[0] == ident:
+            return cached[1]
+        drv = self.driver_factory(device)
+        self._drivers[device.id] = (ident, drv)
         return drv
+
+    def _build(self, device: Device) -> DeviceDriver | None:
+        """Build the driver; on failure record the problem and return None."""
+        try:
+            return self._driver(device)
+        except (DeviceKeyInvalid, LookupError) as e:
+            self.forget(device.id)
+            log.warning("no usable local key for device %s: %s", device.id, type(e).__name__)
+            self._key_invalid(device)
+        except Exception as e:
+            self.forget(device.id)
+            log.warning("driver setup failed for device %s: %s", device.id, type(e).__name__)
+            self._set(device.id, online=0)
+            events.log(self.conn, "command_failed", False,
+                       detail=f"{device.name}: driver setup failed: {e}", device_id=device.id)
+        return None
 
     def _set(self, device_id: int, **cols) -> None:
         assignments = ", ".join(f"{k}=?" for k in cols)
@@ -65,7 +88,11 @@ class DeviceManager:
             return False
         if device.kind == "plug":
             state = LightState(power=state.power)
-        driver = self._driver(device)
+        elif device.kind == "white_light" and state.mode == "color":
+            state = LightState(power=state.power, mode="white", brightness=state.brightness)
+        driver = self._build(device)
+        if driver is None:
+            return False
         delays = (None, *self.RETRY_DELAYS)
         last_error = ""
         for delay in delays:
@@ -74,10 +101,12 @@ class DeviceManager:
             try:
                 driver.set_state(state)
             except DeviceKeyInvalid:
+                self.forget(device_id)
                 self._key_invalid(device)
                 return False
             except DeviceOffline as e:
                 last_error = str(e)
+                log.warning("send to device %s failed (%s)", device_id, last_error)
                 continue
             self._set(device_id, online=1, last_state=state.to_json())
             return True
@@ -90,9 +119,13 @@ class DeviceManager:
         device = self.get(device_id)
         if device.kind == "unsupported" or device.needs_key:
             return None
+        driver = self._build(device)
+        if driver is None:
+            return None
         try:
-            state = self._driver(device).get_state()
+            state = driver.get_state()
         except DeviceKeyInvalid:
+            self.forget(device_id)
             self._key_invalid(device)
             return None
         except DeviceOffline:

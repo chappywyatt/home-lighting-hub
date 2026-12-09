@@ -1,14 +1,11 @@
-import logging
-
 import tinytuya
 
 from hub.devices.base import DeviceKeyInvalid, DeviceOffline
 from hub.models import Device, LightState
 
-log = logging.getLogger(__name__)
-
 SOCKET_TIMEOUT = 5
 _KEY_ERR_CODES = {"914"}
+_KEY_ERR_TEXT = ("decrypt", "key or version")
 
 
 def _check(result) -> dict:
@@ -19,7 +16,7 @@ def _check(result) -> dict:
         code = str(result.get("Err", ""))
         text = str(result.get("Error", ""))
         low = text.lower()
-        if code in _KEY_ERR_CODES or "decrypt" in low or "key" in low:
+        if code in _KEY_ERR_CODES or any(t in low for t in _KEY_ERR_TEXT):
             raise DeviceKeyInvalid(text or code)
         raise DeviceOffline(text or code)
     return result

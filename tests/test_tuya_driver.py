@@ -95,3 +95,9 @@ def test_get_state_color_light(bulb):
     tuya_mod.tinytuya.BulbDevice.hexvalue_to_hsv.return_value = (0.5, 1.0, 1.0)
     s = TinyTuyaDriver(dev(), "k").get_state()
     assert s.power is True and s.mode == "color" and s.hue == 180 and s.sat == 100
+
+
+def test_unrelated_key_text_is_offline(bulb):
+    bulb.status.return_value = {"Error": "Unexpected key in payload", "Err": "904"}
+    with pytest.raises(DeviceOffline):
+        TinyTuyaDriver(dev(), "k").get_state()

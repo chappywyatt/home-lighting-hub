@@ -37,7 +37,7 @@ def test_needs_key_device_is_not_called(mgr, fake, conn):
 
 def test_unsupported_device_is_never_called(mgr_with_unsupported, fakes):
     assert mgr_with_unsupported.send(1, LightState(power=True)) is False
-    assert fakes.get(1) is None or fakes[1].sent == []
+    assert fakes == {}
 
 
 def test_plug_receives_power_only(mgr_with_plug, fakes):
@@ -71,3 +71,85 @@ def test_refresh_key_invalid_flags_and_logs(mgr, fake, conn):
     assert mgr.refresh(1) is None
     assert mgr.get(1).needs_key is True
     assert events.recent(conn)[0]["kind"] == "key_invalid"
+
+
+def _mgr(conn, sleeps, factory):
+    from hub.devices.manager import DeviceManager
+    return DeviceManager(conn, factory, sleep=sleeps.append)
+
+
+def test_driver_rebuilt_after_key_invalid_and_resync(conn, sleeps, add_device):
+    from hub.devices.fake import FakeDriver
+    add_device(id=1)
+    built = []
+
+    def factory(device):
+        d = FakeDriver(device.kind)
+        d.key_invalid = len(built) == 0
+        built.append(d)
+        return d
+
+    m = _mgr(conn, sleeps, factory)
+    assert m.send(1, LightState(power=True)) is False
+    assert m.get(1).needs_key
+    conn.execute("UPDATE devices SET needs_key=0 WHERE id=1")
+    assert m.send(1, LightState(power=True)) is True
+    assert len(built) == 2
+
+
+def test_driver_rebuilt_when_address_changes(conn, sleeps, add_device):
+    from hub.devices.fake import FakeDriver
+    add_device(id=1)
+    built = []
+    m = _mgr(conn, sleeps, lambda d: built.append(d.address) or FakeDriver(d.kind))
+    m.send(1, LightState(power=True))
+    m.send(1, LightState(power=True))
+    conn.execute("UPDATE devices SET address='10.9.9.9' WHERE id=1")
+    m.send(1, LightState(power=True))
+    assert built == ["192.168.1.10", "10.9.9.9"]
+
+
+def test_forget_drops_cached_driver(conn, sleeps, add_device):
+    from hub.devices.fake import FakeDriver
+    add_device(id=1)
+    built = []
+    m = _mgr(conn, sleeps, lambda d: built.append(1) or FakeDriver(d.kind))
+    m.send(1, LightState(power=True))
+    m.forget(1)
+    m.send(1, LightState(power=True))
+    assert len(built) == 2
+
+
+def test_factory_missing_key_flags_needs_key(conn, sleeps, add_device):
+    add_device(id=1)
+
+    def factory(device):
+        raise KeyError("no local key")
+
+    m = _mgr(conn, sleeps, factory)
+    assert m.send(1, LightState(power=True)) is False
+    assert sleeps == [] and m.get(1).needs_key
+    assert events.unacknowledged_failures(conn)[0]["kind"] == "key_invalid"
+    conn.execute("UPDATE devices SET needs_key=0 WHERE id=1")
+    assert m.refresh(1) is None and m.get(1).needs_key
+
+
+def test_factory_other_error_is_offline(conn, sleeps, add_device):
+    add_device(id=1)
+
+    def factory(device):
+        raise RuntimeError("boom")
+
+    m = _mgr(conn, sleeps, factory)
+    assert m.send(1, LightState(power=True)) is False
+    assert m.get(1).online is False and not m.get(1).needs_key
+    assert events.unacknowledged_failures(conn)[0]["kind"] == "command_failed"
+    assert m.refresh(1) is None
+
+
+def test_white_light_gets_color_converted_to_white(conn, sleeps, add_device, fakes):
+    from hub.devices.fake import FakeDriver
+    add_device(id=1, kind="white_light")
+    m = _mgr(conn, sleeps, lambda d: fakes.setdefault(d.id, FakeDriver(d.kind)))
+    m.send(1, LightState(power=True, mode="color", hue=120, sat=100, brightness=40))
+    assert fakes[1].sent[-1] == LightState(power=True, mode="white", brightness=40)
