@@ -1,7 +1,9 @@
 """Gradual transitions: pure step generation plus a thread-safe fade engine."""
 import logging
 import threading
+import time
 from dataclasses import replace
+from typing import Callable
 
 from hub.devices.manager import DeviceManager
 from hub.models import LightState
@@ -50,11 +52,18 @@ def fade_steps(start: LightState | None, target: LightState, steps: int) -> list
 
 
 class _Fade:
-    """One device's running fade. Identity matters: a replaced fade is a new object."""
-    __slots__ = ("steps",)
+    """One device's running fade. Identity matters: a replaced fade is a new object.
 
-    def __init__(self, steps: list[LightState]):
+    Steps are sent by elapsed time, not by count: `advance` sends the step due now
+    and skips any that a slow send or a stalled thread made it miss.
+    """
+    __slots__ = ("steps", "started", "sent", "misses")
+
+    def __init__(self, steps: list[LightState], started: float):
         self.steps = steps
+        self.started = started
+        self.sent = -1  # index of the last step sent
+        self.misses = 0  # consecutive failed steps
 
 
 class FadeEngine:
@@ -69,10 +78,17 @@ class FadeEngine:
       `cancel(id)` removes the fade, then waits on that device's send lock only,
       so once it returns no fade step to that device is in flight or will be sent.
       It never waits on other devices' sends or on `_db_lock`.
+
+    Each step is one attempt (no retry, no backoff): a missed step is followed by
+    the next. A device is dropped from its fade after MAX_MISSES consecutive missed
+    steps, when its final step fails, or as soon as its key is rejected.
     """
 
-    def __init__(self, manager: DeviceManager):
+    MAX_MISSES = 3
+
+    def __init__(self, manager: DeviceManager, clock: Callable[[], float] = time.monotonic):
         self.manager = manager
+        self.clock = clock
         self._lock = threading.Lock()
         self._db_lock = threading.RLock()
         self._fades: dict[int, _Fade] = {}
@@ -85,7 +101,7 @@ class FadeEngine:
     def start(self, targets: dict[int, LightState], minutes: int) -> None:
         """Start (or replace) fades. May wait behind an in-flight send: holds `_db_lock`."""
         steps = max(1, minutes * 60 // STEP_SECONDS)
-        planned: dict[int, _Fade] = {}
+        planned: dict[int, list[LightState]] = {}
         with self._db_lock:
             for device_id, target in targets.items():
                 try:
@@ -97,11 +113,12 @@ class FadeEngine:
                 start = device.last_state
                 if not target.power and (start is None or not start.power):
                     # last_state may be stale or unknown: still send one off command.
-                    planned[device_id] = _Fade([target])
+                    planned[device_id] = [target]
                 else:
-                    planned[device_id] = _Fade(fade_steps(start, target, steps))
+                    planned[device_id] = fade_steps(start, target, steps)
+        now = self.clock()
         with self._lock:
-            self._fades.update(planned)
+            self._fades.update({i: _Fade(st, now) for i, st in planned.items()})
 
     def cancel(self, device_id: int) -> None:
         with self._lock:
@@ -114,10 +131,20 @@ class FadeEngine:
         with self._lock:
             return set(self._fades)
 
-    def _drop(self, device_id: int, fade: _Fade) -> None:
+    def _drop(self, device_id: int, fade: _Fade) -> bool:
+        """Remove `fade` if it is still the device's current fade; True if it was."""
         with self._lock:
             if self._fades.get(device_id) is fade:
                 del self._fades[device_id]
+                return True
+            return False
+
+    def _sendable(self, device_id: int) -> bool:
+        try:
+            device = self.manager.get(device_id)
+        except KeyError:
+            return False
+        return device.kind != "unsupported" and not device.needs_key
 
     def advance(self) -> None:
         with self._lock:
@@ -126,16 +153,26 @@ class FadeEngine:
             with self._send_lock(device_id):
                 with self._lock:
                     # Skip if cancelled or replaced since the batch was taken.
-                    if self._fades.get(device_id) is not fade or not fade.steps:
+                    if self._fades.get(device_id) is not fade:
                         continue
-                    state = fade.steps.pop(0)
-                    finished = not fade.steps
+                    last = len(fade.steps) - 1
+                    due = min(last, int((self.clock() - fade.started) // STEP_SECONDS))
+                    if due <= fade.sent:
+                        continue
+                    fade.sent = due
+                    state = fade.steps[due]
                 with self._db_lock:
-                    ok = self.manager.send(device_id, state)
-                if not ok:
-                    log.warning("fade stopped for device %s: send failed", device_id)
-                if finished or not ok:
-                    self._drop(device_id, fade)
+                    ok = self.manager.send(device_id, state, retry=False)
+                    gone = not ok and not self._sendable(device_id)
+                if ok:
+                    fade.misses = 0
+                    if due == last:
+                        self._drop(device_id, fade)
+                    continue
+                fade.misses += 1
+                if due == last or gone or fade.misses >= self.MAX_MISSES:
+                    if self._drop(device_id, fade):
+                        log.warning("fade stopped for device %s: send failed", device_id)
 
     def run_forever(self, stop: threading.Event) -> None:
         while not stop.wait(STEP_SECONDS):

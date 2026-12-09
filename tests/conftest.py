@@ -77,17 +77,41 @@ def mgr_with_plug(make_mgr, add_device):
     return make_mgr()
 
 
+class FakeClock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
 @pytest.fixture
-def engine(mgr, add_device):
+def fade_clock():
+    return FakeClock()
+
+
+@pytest.fixture
+def tick(fade_clock):
+    """Move the fade clock on by one step, then advance the engine."""
+    from hub.fades import STEP_SECONDS
+
+    def _tick(engine, seconds=STEP_SECONDS):
+        fade_clock.t += seconds
+        engine.advance()
+    return _tick
+
+
+@pytest.fixture
+def engine(mgr, add_device, fade_clock):
     from hub.fades import FadeEngine
     add_device(id=2, kind="color_light")
-    return FadeEngine(mgr)
+    return FadeEngine(mgr, clock=fade_clock)
 
 
 @pytest.fixture
-def engine_with_plug(mgr_with_plug):
+def engine_with_plug(mgr_with_plug, fade_clock):
     from hub.fades import FadeEngine
-    return FadeEngine(mgr_with_plug)
+    return FadeEngine(mgr_with_plug, clock=fade_clock)
 
 
 SCENE_STATES = {

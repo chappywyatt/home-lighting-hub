@@ -53,15 +53,15 @@ def test_last_step_is_target_and_length_is_steps():
     assert len(out) == 7 and out[-1] == target
 
 
-def test_engine_runs_to_target(engine, fake):
+def test_engine_runs_to_target(engine, fake, tick):
     engine.start({1: LightState(True, brightness=80)}, minutes=1)   # 12 steps
-    for _ in range(12): engine.advance()
+    for _ in range(12): tick(engine)
     assert fake.sent[-1].brightness == 80 and engine.active() == set()
 
 
-def test_cancel_stops_one_device_only(engine, fakes):
-    engine.start({1: T, 2: T}, minutes=1); engine.advance()
-    engine.cancel(1); engine.advance()
+def test_cancel_stops_one_device_only(engine, fakes, tick):
+    engine.start({1: T, 2: T}, minutes=1); tick(engine)
+    engine.cancel(1); tick(engine)
     assert len(fakes[1].sent) == 1 and len(fakes[2].sent) == 2
 
 
@@ -77,22 +77,74 @@ def test_unknown_and_needs_key_devices_are_skipped(engine, conn):
     assert engine.active() == set()
 
 
-def test_start_replaces_running_fade(engine, fake):
+def test_start_replaces_running_fade(engine, fake, tick):
     engine.start({1: T}, minutes=1)
-    engine.advance()
+    tick(engine)
     engine.start({1: LightState(True, brightness=10)}, minutes=0)  # one step
-    engine.advance()
+    tick(engine)
     assert fake.sent[-1].brightness == 10 and engine.active() == set()
 
 
-def test_failed_send_drops_device(engine, fake, fakes):
+def test_failed_steps_drop_device_after_consecutive_misses(engine, fake, fakes, tick, sleeps):
     engine.start({1: T, 2: T}, minutes=1)
     fake.fail_next = 99
-    engine.advance()
+    tick(engine)
+    tick(engine)
+    assert engine.active() == {1, 2}  # a missed step is followed by the next
+    tick(engine)
     assert engine.active() == {2}
+    assert sleeps == []  # fade steps are single attempts, no backoff
 
 
-def test_cancel_of_same_device_waits_for_inflight_step(engine, fake):
+def test_missed_steps_then_recovery_reaches_target(engine, fake, tick):
+    engine.start({1: LightState(True, brightness=80)}, minutes=1)
+    fake.fail_next = 2
+    for _ in range(12): tick(engine)
+    assert fake.sent[-1].brightness == 80 and engine.active() == set()
+
+
+def test_key_rejected_during_fade_drops_device_at_once(engine, fake, tick):
+    engine.start({1: T}, minutes=1)
+    fake.key_invalid = True
+    tick(engine)
+    assert engine.active() == set()
+
+
+def test_slow_sends_do_not_stretch_the_fade(engine, fake, fade_clock):
+    target = LightState(True, brightness=80)
+    engine.start({1: target}, minutes=1)  # 12 steps, last due 55 s in
+    started = fade_clock.t
+    real_set = fake.set_state
+
+    def slow_set(state):
+        fade_clock.t += 12  # each send takes 12 s
+        real_set(state)
+
+    fake.set_state = slow_set
+    advances = 0
+    while engine.active() and advances < 50:
+        engine.advance()
+        advances += 1
+    assert fake.sent[-1] == target
+    assert len(fake.sent) < 12  # past steps were skipped
+    assert fade_clock.t - started <= 60 + 12
+
+
+def test_late_advance_skips_to_the_step_due(engine, fake, tick):
+    target = LightState(True, brightness=80)
+    engine.start({1: target}, minutes=1)
+    tick(engine, 300)  # thread stalled well past the fade's end
+    assert fake.sent == [target] and engine.active() == set()
+
+
+def test_step_not_due_yet_is_not_sent_again(engine, fake, tick):
+    engine.start({1: T}, minutes=1)
+    tick(engine)
+    tick(engine, 1)  # same step still due
+    assert len(fake.sent) == 1
+
+
+def test_cancel_of_same_device_waits_for_inflight_step(engine, fake, tick):
     engine.start({1: T}, minutes=1)
     order = []
     real_set = fake.set_state
@@ -111,7 +163,7 @@ def test_cancel_of_same_device_waits_for_inflight_step(engine, fake):
     assert order == ["cancel still waiting", "step landed", "cancel returned"]
     assert engine.active() == set()
     fake.set_state = real_set
-    engine.advance()
+    tick(engine)
     assert len(fake.sent) == 1
 
 
@@ -146,13 +198,13 @@ def test_fade_to_off_with_unknown_state_sends_one_off(engine, fakes, conn):
     assert fakes[2].sent == [LightState(False)] and engine.active() == set()
 
 
-def test_failed_send_does_not_drop_a_replacing_fade(engine, fake, monkeypatch):
-    engine.start({1: T}, minutes=1)
+def test_failed_send_does_not_drop_a_replacing_fade(engine, fake, monkeypatch, tick):
+    engine.start({1: T}, minutes=0)  # one step: a failure would end it
     fake.fail_next = 99
     real_send = engine.manager.send
 
-    def send(device_id, state):
-        ok = real_send(device_id, state)
+    def send(device_id, state, **kw):
+        ok = real_send(device_id, state, **kw)
         fake.fail_next = 0
         engine.start({1: LightState(True, brightness=10)}, minutes=0)  # replaces mid-send
         return ok
@@ -161,7 +213,7 @@ def test_failed_send_does_not_drop_a_replacing_fade(engine, fake, monkeypatch):
     engine.advance()
     assert engine.active() == {1}
     monkeypatch.setattr(engine.manager, "send", real_send)
-    engine.advance()
+    tick(engine)
     assert fake.sent[-1].brightness == 10 and engine.active() == set()
 
 
