@@ -63,7 +63,8 @@ body {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
 }
@@ -616,7 +617,9 @@ p {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 40px;
+  min-height: var(--touch);
+  padding: 0 6px;
+  text-align: center;
   border-radius: 999px;
   font-weight: 600;
   font-size: 15px;
@@ -649,6 +652,341 @@ p {
 
 .scene-message {
   color: var(--muted);
+}
+
+/* --- forms (schedule editor, settings) ------------------------------------ */
+
+.section-title {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.form-section,
+.settings-section,
+.section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field-label {
+  font-weight: 600;
+}
+
+.select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 40px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    right 20px center,
+    right 14px center;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+}
+
+.segmented-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+/* Four choices in two rows: a rounded block rather than a pill. */
+.segmented-2x2 {
+  border-radius: 24px;
+  row-gap: 3px;
+}
+
+.offset-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+.day-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.day-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.day-shortcut {
+  padding: 0 6px;
+  font-size: 15px;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.day-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.day {
+  min-height: var(--touch);
+  min-width: 0;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-weight: 650;
+  font-size: 15px;
+}
+
+.day[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.confirm-row {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* --- schedules ----------------------------------------------------------- */
+
+.chooser {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 64px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  text-align: left;
+}
+
+.choice-title {
+  font-weight: 650;
+}
+
+.schedule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.schedule-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 10px;
+}
+
+.schedule-off .schedule-open,
+.schedule-off .schedule-meta {
+  opacity: 0.6;
+}
+
+.schedule-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.schedule-open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: var(--touch);
+  padding: 0;
+  background: none;
+  border: none;
+  text-align: left;
+  font-weight: inherit;
+}
+
+.schedule-name {
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.schedule-summary {
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.schedule-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.warning-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* --- settings ------------------------------------------------------------ */
+
+.settings-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.settings-section > h2 + .settings-row,
+.section-body > .settings-row:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.candidate {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.row-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.row-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.row-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.row-inline > .row-title,
+.row-inline > .muted {
+  flex: 1;
+  min-width: 0;
+}
+
+.status-note {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.add-row {
+  display: flex;
+  gap: 8px;
+}
+
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.check-row,
+.event-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.check-row:first-child,
+.event-row:first-child {
+  border-top: none;
+}
+
+.event-row .small {
+  overflow-wrap: anywhere;
+}
+
+.event-kind {
+  font-weight: 600;
+}
+
+.event-fail {
+  border-left: 3px solid var(--danger);
+  padding-left: 10px;
+}
+
+.badge-ok {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.badge-fail {
+  background: transparent;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  padding: 1px 8px;
+  margin-right: 4px;
+}
+
+.saved-mark {
+  color: var(--accent);
 }
 
 /* --- PIN prompt ---------------------------------------------------------- */

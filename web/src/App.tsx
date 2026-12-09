@@ -6,6 +6,9 @@ import type { Tab } from "./components/TabBar";
 import Home from "./screens/Home";
 import Room from "./screens/Room";
 import Scenes from "./screens/Scenes";
+import Schedules from "./screens/Schedules";
+import Settings from "./screens/Settings";
+import type { SettingsFocus } from "./screens/Settings";
 
 interface PinRequest {
   wrongPin: boolean;
@@ -43,17 +46,6 @@ function PinPrompt({ request }: { request: PinRequest }) {
   );
 }
 
-function ComingSoon({ title }: { title: string }) {
-  return (
-    <main className="screen">
-      <header className="screen-header">
-        <h1>{title}</h1>
-      </header>
-      <p className="empty">Coming soon.</p>
-    </main>
-  );
-}
-
 /** Selected room on the Home tab; groupId null is "Ungrouped". */
 type RoomSelection = { groupId: number | null } | null;
 
@@ -61,6 +53,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("home");
   const [room, setRoom] = useState<RoomSelection>(null);
   const [pinRequest, setPinRequest] = useState<PinRequest | null>(null);
+  const [settingsFocus, setSettingsFocus] = useState<SettingsFocus | null>(null);
 
   useEffect(() => {
     setPinHandler(
@@ -80,6 +73,7 @@ export default function App() {
 
   function selectTab(next: Tab) {
     if (next === "home") setRoom(null); // tapping Home again returns to the room list
+    setSettingsFocus(null);
     setTab(next);
   }
 
@@ -90,7 +84,10 @@ export default function App() {
         key={String(room.groupId)}
         groupId={room.groupId}
         onBack={() => setRoom(null)}
-        onOpenSettings={() => selectTab("settings")}
+        onOpenSettings={() => {
+          selectTab("settings");
+          setSettingsFocus("add-devices"); // "Refresh keys" lands on the Sync button
+        }}
       />
     ) : (
       <Home onOpenRoom={(groupId) => setRoom({ groupId })} />
@@ -98,9 +95,9 @@ export default function App() {
   } else if (tab === "scenes") {
     screen = <Scenes />;
   } else if (tab === "schedules") {
-    screen = <ComingSoon title="Schedules" />;
+    screen = <Schedules />;
   } else {
-    screen = <ComingSoon title="Settings" />;
+    screen = <Settings focus={settingsFocus} />;
   }
 
   return (
