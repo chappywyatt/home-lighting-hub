@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up the home lighting hub database
+
+[Service]
+Type=oneshot
+User=lighthub
+Environment=HUB_DATA_DIR=/var/lib/lighting-hub
+ExecStart=/opt/lighting-hub/bin/backup.sh

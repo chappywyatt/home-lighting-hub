@@ -1,5 +1,6 @@
 """Service entry point: wires the real parts, starts background threads, serves HTTP."""
 import logging
+import os
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,7 +20,9 @@ from hub.scheduler import SchedulerLoop
 
 log = logging.getLogger("hub")
 
-STATIC_DIR = Path(__file__).resolve().parents[1] / "web" / "dist"
+# The installed service sets HUB_STATIC_DIR; from a git checkout the default is web/dist.
+STATIC_DIR = Path(os.environ.get("HUB_STATIC_DIR")
+                  or Path(__file__).resolve().parents[1] / "web" / "dist")
 
 
 def driver_factory(device: Device) -> TinyTuyaDriver:
