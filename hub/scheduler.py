@@ -3,7 +3,7 @@ import json
 import logging
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 from hub import events
@@ -12,6 +12,8 @@ from hub.models import ActionResult, Location, Schedule
 from hub.timing import next_fire, previous_fire
 
 TICK_SECONDS = 20
+HEALTH_CHECK_SECONDS = 60  # how often offline devices are re-checked
+RELOCATE_SECONDS = 600  # a LAN scan for one device at most this often
 GAP_COLLAPSE_SECONDS = 600  # longer gaps (clock jump, reboot) fire only the latest due fire
 _MAX_FIRES_PER_SCHEDULE = 1000  # safety cap per tick window; a warning is logged when hit
 
@@ -39,12 +41,18 @@ def result_of(r: ActionResult) -> str:
 
 class SchedulerLoop:
     def __init__(self, conn: sqlite3.Connection, actions: Actions,
-                 loc_provider: Callable[[], Location], now: Callable[[], datetime]):
+                 loc_provider: Callable[[], Location], now: Callable[[], datetime],
+                 relocate: Callable[[sqlite3.Connection, int], bool] | None = None):
+        """`relocate(conn, device_id)` finds a device's new address on the LAN
+        (discovery.relocate in production; None disables relocation)."""
         self.conn = conn
         self.actions = actions
         self.loc_provider = loc_provider
         self.now = now
+        self.relocate = relocate
         self.last_tick: datetime | None = None
+        self._last_health: datetime | None = None
+        self._last_relocate: dict[int, datetime] = {}
 
     def _due(self, s: Schedule, last: datetime, now: datetime, loc: Location) -> list[datetime]:
         last_u = last.astimezone(timezone.utc)
@@ -159,11 +167,49 @@ class SchedulerLoop:
         self.last_tick = now
         return sent
 
+    def maybe_health_check(self) -> bool:
+        """Run health_check if HEALTH_CHECK_SECONDS have passed; True if it ran."""
+        now = self.now()
+        last = self._last_health
+        if last is not None and timedelta(0) <= now - last < timedelta(seconds=HEALTH_CHECK_SECONDS):
+            return False
+        self._last_health = now
+        self.health_check()
+        return True
+
+    def health_check(self) -> None:
+        """Try to bring offline devices back: refresh; if that fails, look the device
+        up on the LAN (at most once per RELOCATE_SECONDS per device) and refresh again.
+        At most one LAN scan per pass, as a scan blocks this thread for a while."""
+        manager = self.actions.manager
+        scanned = False
+        now = self.now()
+        for d in manager.list():
+            if d.online or d.kind == "unsupported" or d.needs_key:
+                continue
+            try:
+                if manager.refresh(d.id) is not None or self.relocate is None or scanned:
+                    continue
+                last = self._last_relocate.get(d.id)
+                if last is not None and timedelta(0) <= now - last < timedelta(
+                        seconds=RELOCATE_SECONDS):
+                    continue
+                self._last_relocate[d.id] = now
+                scanned = True
+                if self.relocate(self.conn, d.id):
+                    manager.refresh(d.id)
+            except Exception:
+                log.exception("health check of device %s failed", d.id)
+
     def run_forever(self, stop: threading.Event) -> None:
         while True:
             try:
                 self.tick()
             except Exception:
                 log.exception("scheduler tick failed")
+            try:
+                self.maybe_health_check()
+            except Exception:
+                log.exception("health check failed")
             if stop.wait(TICK_SECONDS):
                 return

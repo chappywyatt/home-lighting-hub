@@ -54,7 +54,8 @@ def loc_provider() -> Location:
 def _run_scheduler(fades: FadeEngine, stop: threading.Event) -> None:
     conn = db.connect()
     actions = Actions(conn, make_manager(conn), fades)
-    loop = SchedulerLoop(conn, actions, loc_provider, lambda: datetime.now(timezone.utc))
+    loop = SchedulerLoop(conn, actions, loc_provider, lambda: datetime.now(timezone.utc),
+                         relocate=discovery.relocate)
     events.log(conn, "hub_started", True)
     try:
         loop.catch_up()
