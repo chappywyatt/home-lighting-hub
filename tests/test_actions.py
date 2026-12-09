@@ -24,6 +24,51 @@ def test_manual_set_keeps_other_fades(actions, engine, fakes):
     assert fakes[1].sent[-1] == LightState(True, brightness=5)
 
 
+def test_manual_change_during_another_devices_step_is_not_overwritten(actions, engine, fakes):
+    engine.start({1: T, 2: T}, minutes=1)
+    real_set = fakes[1].set_state
+
+    def set_state(state):
+        real_set(state)
+        if not hasattr(set_state, "done"):
+            set_state.done = True
+            actions.set_device(2, LightState(True, brightness=5))
+
+    fakes[1].set_state = set_state
+    engine.advance()
+    assert fakes[2].sent == [LightState(True, brightness=5)]
+    assert actions.manager.get(2).last_state == LightState(True, brightness=5)
+    assert engine.active() == {1}
+
+
+def test_manual_send_is_last_after_cancel_waits(actions, engine, fakes):
+    engine.start({1: T}, minutes=1)
+    engine.advance()
+    assert actions.set_device(1, LightState(True, brightness=5))
+    engine.advance()
+    assert fakes[1].sent[-1] == LightState(True, brightness=5)
+
+
+def test_capture_scene_other_integrity_errors_propagate(actions, conn):
+    import sqlite3
+    conn.execute("PRAGMA foreign_keys=ON")
+    with conn:
+        conn.execute("UPDATE devices SET group_id=1 WHERE id=1")
+    # Delete device 2 behind the manager's back after listing, forcing an FK failure.
+    real_list = actions.manager.list
+
+    def listing():
+        devices = real_list()
+        with conn:
+            conn.execute("DELETE FROM devices WHERE id=2")
+        return devices
+
+    actions.manager.list = listing
+    actions.manager.refresh = lambda i: LightState(True)
+    with pytest.raises(sqlite3.IntegrityError):
+        actions.capture_scene("New", 1)
+
+
 def test_apply_scene_reports_partial_failure(actions, fakes):
     fakes[2].fail_next = 99
     r = actions.apply_scene(1)

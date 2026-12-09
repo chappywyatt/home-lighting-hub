@@ -92,25 +92,67 @@ def test_failed_send_drops_device(engine, fake, fakes):
     assert engine.active() == {2}
 
 
-def test_cancel_during_inflight_send_leaves_device_inactive(engine, fake):
+def test_cancel_of_same_device_waits_for_inflight_step(engine, fake):
     engine.start({1: T}, minutes=1)
+    order = []
+    real_set = fake.set_state
+    t = threading.Thread(target=lambda: (engine.cancel(1), order.append("cancel returned")))
+
+    def set_state(state):
+        t.start()
+        t.join(timeout=0.2)
+        order.append("cancel still waiting" if t.is_alive() else "cancel did not wait")
+        real_set(state)
+        order.append("step landed")
+
+    fake.set_state = set_state
+    engine.advance()
+    t.join(timeout=2)
+    assert order == ["cancel still waiting", "step landed", "cancel returned"]
+    assert engine.active() == set()
+    fake.set_state = real_set
+    engine.advance()
+    assert len(fake.sent) == 1
+
+
+def test_cancel_does_not_wait_on_other_devices_send(engine, fake):
+    engine.start({1: T, 2: T}, minutes=1)
     done = threading.Event()
     real_set = fake.set_state
 
     def set_state(state):
-        # Cancel from another thread while advance's send is in flight; must not block.
-        t = threading.Thread(target=lambda: (engine.cancel(1), done.set()))
+        t = threading.Thread(target=lambda: (engine.cancel(2), done.set()))
         t.start()
         t.join(timeout=2)
         real_set(state)
 
     fake.set_state = set_state
     engine.advance()
-    assert done.is_set()
+    assert done.is_set() and engine.active() == {1}
+
+
+def test_off_to_off_is_not_faded(engine, fake):
+    engine.start({1: LightState(False)}, minutes=1)  # device 1 is off (refreshed)
     assert engine.active() == set()
-    fake.set_state = real_set
+
+
+def test_failed_send_does_not_drop_a_replacing_fade(engine, fake, monkeypatch):
+    engine.start({1: T}, minutes=1)
+    fake.fail_next = 99
+    real_send = engine.manager.send
+
+    def send(device_id, state):
+        ok = real_send(device_id, state)
+        fake.fail_next = 0
+        engine.start({1: LightState(True, brightness=10)}, minutes=0)  # replaces mid-send
+        return ok
+
+    monkeypatch.setattr(engine.manager, "send", send)
     engine.advance()
-    assert len(fake.sent) == 1
+    assert engine.active() == {1}
+    monkeypatch.setattr(engine.manager, "send", real_send)
+    engine.advance()
+    assert fake.sent[-1].brightness == 10 and engine.active() == set()
 
 
 def test_run_forever_advances_until_stopped(engine, monkeypatch):

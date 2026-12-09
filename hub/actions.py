@@ -87,6 +87,8 @@ class Actions:
                     "INSERT INTO scene_states(scene_id, device_id, state) VALUES (?,?,?)",
                     [(scene_id, i, s.to_json()) for i, s in states.items()])
         except sqlite3.IntegrityError as e:
+            if "UNIQUE" not in str(e):
+                raise
             raise ValueError(f"scene name already exists: {name}") from e
         return scene_id
 
