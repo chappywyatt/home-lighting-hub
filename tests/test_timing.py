@@ -63,3 +63,56 @@ def test_weekday_limited_sunrise_schedule():
     f = next_fire(s, datetime(2026, 12, 11, 12, 0, tzinfo=TZ), LOC)  # Fri noon
     assert f == sun_event(date(2026, 12, 14), "sunrise", LOC) + timedelta(minutes=15)
     assert fire_time_on(s, date(2026, 12, 13), LOC) is None  # Sunday
+
+
+UTC = ZoneInfo("UTC")
+
+
+def test_next_fire_after_fold1_does_not_return_past_instant():
+    s = sched(trigger="fixed", time="01:30")
+    after = datetime(2027, 11, 7, 6, 20, tzinfo=UTC).astimezone(TZ)  # 01:20 EST, fold=1
+    assert after.fold == 1
+    f = next_fire(s, after, LOC)
+    assert (f.year, f.month, f.day, f.hour, f.minute) == (2027, 11, 8, 1, 30)
+
+
+def test_next_fire_finds_crossed_midnight_fire_anchored_to_previous_day():
+    s = sched(trigger="sunset", offset_min=420)
+    expected = fire_time_on(s, date(2026, 12, 7), LOC)
+    assert expected.date() == date(2026, 12, 8)
+    f = next_fire(s, datetime(2026, 12, 8, 0, 0, tzinfo=TZ), LOC)
+    assert f == expected
+
+
+def test_previous_fire_finds_fire_anchored_to_next_day():
+    s = sched(trigger="sunrise", offset_min=-600)
+    expected = fire_time_on(s, date(2026, 12, 8), LOC)
+    assert expected.date() == date(2026, 12, 7)
+    before = datetime(2026, 12, 7, 23, 0, tzinfo=TZ)
+    assert previous_fire(s, before, LOC) == expected
+
+
+def test_previous_fire_is_inclusive_of_before():
+    s = sched(trigger="fixed", time="22:00")
+    t = datetime(2026, 12, 7, 22, 0, tzinfo=TZ)
+    assert previous_fire(s, t, LOC) == t
+
+
+def test_naive_datetimes_rejected():
+    s = sched()
+    for fn in (next_fire, previous_fire):
+        try:
+            fn(s, datetime(2026, 12, 7, 12, 0), LOC)
+        except ValueError as e:
+            assert "timezone-aware" in str(e)
+        else:
+            raise AssertionError("expected ValueError")
+
+
+def test_sun_offset_added_in_utc_across_spring_forward():
+    s = sched(trigger="sunrise", offset_min=-300)
+    day = date(2027, 3, 14)
+    f = fire_time_on(s, day, LOC)
+    sun = sun_event(day, "sunrise", LOC)
+    want = sun.astimezone(UTC) - timedelta(minutes=300)
+    assert f.astimezone(UTC) == want

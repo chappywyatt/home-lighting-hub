@@ -25,30 +25,51 @@ def fire_time_on(s: Schedule, day: date, loc: Location) -> datetime | None:
             return None
         return _local_fixed(day, s.time, tz)
     try:
-        return sun_event(day, s.trigger, loc) + timedelta(minutes=s.offset_min)
+        sun = sun_event(day, s.trigger, loc).astimezone(timezone.utc)
+        return (sun + timedelta(minutes=s.offset_min)).astimezone(tz)
     except ValueError:
         return None
 
 
+def _require_aware(dt: datetime) -> None:
+    if dt.tzinfo is None or dt.utcoffset() is None:
+        raise ValueError("timezone-aware datetime required")
+
+
+# Note: s.days filters the anchor date (the fixed/sun day), not the date a
+# fire that crosses midnight (via offset) actually lands on.
 def next_fire(s: Schedule, after: datetime, loc: Location) -> datetime | None:
+    _require_aware(after)
     if not s.days:
         return None
+    after_utc = after.astimezone(timezone.utc)
     start = after.astimezone(ZoneInfo(loc.tz)).date()
-    for i in range(_SEARCH_DAYS):
+    best = None
+    for i in range(-1, _SEARCH_DAYS):
         f = fire_time_on(s, start + timedelta(days=i), loc)
-        if f is not None and f > after:
-            return f
-    return None
+        if f is None:
+            continue
+        fu = f.astimezone(timezone.utc)
+        if fu > after_utc and (best is None or fu < best.astimezone(timezone.utc)):
+            best = f
+    return best
 
 
 def previous_fire(s: Schedule, before: datetime, loc: Location,
                   max_hours: int = 24) -> datetime | None:
+    _require_aware(before)
     if not s.days:
         return None
-    earliest = before - timedelta(hours=max_hours)
+    before_utc = before.astimezone(timezone.utc)
+    earliest = before_utc - timedelta(hours=max_hours)
     start = before.astimezone(ZoneInfo(loc.tz)).date()
-    for i in range(max_hours // 24 + 2):
-        f = fire_time_on(s, start - timedelta(days=i), loc)
-        if f is not None and earliest <= f < before:
-            return f
-    return None
+    best = None
+    for i in range(-(max_hours // 24 + 2), 2):
+        f = fire_time_on(s, start + timedelta(days=i), loc)
+        if f is None:
+            continue
+        fu = f.astimezone(timezone.utc)
+        if earliest <= fu <= before_utc and (
+                best is None or fu > best.astimezone(timezone.utc)):
+            best = f
+    return best
