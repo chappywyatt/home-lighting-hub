@@ -333,16 +333,24 @@ def test_schedule_returns_next_fire(client, living):
 
 def test_status_lists_unacknowledged_failures_then_ack_clears(client, conn):
     events.log(conn, "hub_started", True)
-    fid = events.log(conn, "command_failed", False, detail="Lamp: offline", device_id=1)
+    fid = events.log(conn, "schedule_fired", False, detail="Evening: failed: Lamp")
     st = client.get("/api/status").json()
     assert [a["id"] for a in st["alerts"]] == [fid]
-    assert st["alerts"][0]["detail"] == "Lamp: offline"
+    assert st["alerts"][0]["detail"] == "Evening: failed: Lamp"
     assert st["fading"] == [] and st["time"][-6:] in ("-05:00", "-04:00")
     assert [e["kind"] for e in client.get("/api/events").json()] == [
-        "command_failed", "hub_started"]
+        "schedule_fired", "hub_started"]
     assert client.post(f"/api/events/{fid}/ack").status_code == 204
     assert client.get("/api/status").json()["alerts"] == []
     assert client.post("/api/events/999/ack").status_code == 404
+
+
+def test_command_failed_alone_is_not_a_status_alert(client, conn):
+    events.log(conn, "command_failed", False, detail="Lamp: offline", device_id=1)
+    kid = events.log(conn, "key_invalid", False, detail="Lamp: key", device_id=1)
+    assert [a["id"] for a in client.get("/api/status").json()["alerts"]] == [kid]
+    assert [e["kind"] for e in client.get("/api/events").json()] == ["key_invalid",
+                                                                    "command_failed"]
 
 
 def test_events_returns_last_100(client, conn):

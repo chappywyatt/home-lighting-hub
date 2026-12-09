@@ -86,7 +86,7 @@ def test_schedule_applies_scene_and_reports_ok(system):
     assert system.client.get("/api/status").json()["alerts"] == []
 
 
-def test_offline_light_gives_partial_and_alerts(system):
+def test_offline_light_gives_partial_and_one_alert(system):
     sched = _setup_schedule(system)
     system.fakes[2].fail_next = 99
     assert system.loop.tick() == [sched["id"]]
@@ -94,7 +94,5 @@ def test_offline_light_gives_partial_and_alerts(system):
     assert system.fakes[2].state.power is False
     assert system.client.get("/api/schedules").json()[0]["last_result"] == "partial"
     alerts = system.client.get("/api/status").json()["alerts"]
-    # One alert from the device layer and one from the schedule, each exactly once.
-    assert sorted(a["kind"] for a in alerts) == ["command_failed", "schedule_fired"]
-    fired = next(a for a in alerts if a["kind"] == "schedule_fired")
-    assert "Evening lights" in fired["detail"]
+    assert [a["kind"] for a in alerts] == ["schedule_fired"]
+    assert "Evening lights" in alerts[0]["detail"]
