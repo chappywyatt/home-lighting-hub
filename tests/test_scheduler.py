@@ -266,3 +266,22 @@ def test_fade_schedule_passes_its_id_to_the_fade(loop, clock, conn, actions, mon
     clock.set(2026, 12, 7, 6, 29, 50); loop.tick()
     clock.set(2026, 12, 7, 6, 30, 10); assert loop.tick() == [4]
     assert seen == [4]
+
+
+def test_location_failure_retries_the_window_next_tick(conn, actions, clock):
+    add_sched(conn, 1, "06:30")
+    calls = {"n": 0}
+
+    def loc():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("database is locked")
+        return LOC
+
+    loop = SchedulerLoop(conn, actions, loc, clock.now)
+    clock.set(2026, 12, 7, 6, 29, 50); loop.tick()
+    clock.set(2026, 12, 7, 6, 30, 10)
+    with pytest.raises(RuntimeError):
+        loop.tick()
+    clock.set(2026, 12, 7, 6, 30, 30)
+    assert loop.tick() == [1]

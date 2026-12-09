@@ -101,8 +101,6 @@ class SchedulerLoop:
             self.last_tick = now
             return []
         last = self.last_tick
-        # Set first: a failure below must not make later ticks re-fire this window.
-        self.last_tick = now
         collapse = (now - last).total_seconds() > GAP_COLLAPSE_SECONDS
         loc = self.loc_provider()
         due: list[tuple[datetime, int, Schedule]] = []
@@ -117,6 +115,9 @@ class SchedulerLoop:
             for f in fires:
                 due.append((f.astimezone(timezone.utc), s.id, s))
         due.sort(key=lambda t: (t[0], t[1]))
+        # Set once the due list is built: a failure above (location, schedules) retries
+        # this window next tick; a failure below must not make later ticks re-fire it.
+        self.last_tick = now
         if skipped:
             try:
                 events.log(self.conn, "clock_jump", ok=True,
