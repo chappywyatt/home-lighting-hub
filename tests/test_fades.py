@@ -131,9 +131,19 @@ def test_cancel_does_not_wait_on_other_devices_send(engine, fake):
     assert done.is_set() and engine.active() == {1}
 
 
-def test_off_to_off_is_not_faded(engine, fake):
-    engine.start({1: LightState(False)}, minutes=1)  # device 1 is off (refreshed)
-    assert engine.active() == set()
+def test_fade_to_off_when_already_off_sends_one_off(engine, fake):
+    engine.start({1: LightState(False)}, minutes=1)  # device 1 last_state is off (refreshed)
+    engine.advance()
+    engine.advance()
+    assert fake.sent == [LightState(False)] and engine.active() == set()
+
+
+def test_fade_to_off_with_unknown_state_sends_one_off(engine, fakes, conn):
+    assert engine.manager.get(2).last_state is None
+    engine.start({2: LightState(False)}, minutes=1)
+    engine.advance()
+    engine.advance()
+    assert fakes[2].sent == [LightState(False)] and engine.active() == set()
 
 
 def test_failed_send_does_not_drop_a_replacing_fade(engine, fake, monkeypatch):

@@ -96,8 +96,10 @@ class FadeEngine:
                     continue
                 start = device.last_state
                 if not target.power and (start is None or not start.power):
-                    continue  # already off: nothing to fade
-                planned[device_id] = _Fade(fade_steps(start, target, steps))
+                    # last_state may be stale or unknown: still send one off command.
+                    planned[device_id] = _Fade([target])
+                else:
+                    planned[device_id] = _Fade(fade_steps(start, target, steps))
         with self._lock:
             self._fades.update(planned)
 
