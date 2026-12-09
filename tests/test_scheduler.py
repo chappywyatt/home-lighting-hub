@@ -119,11 +119,63 @@ def test_exception_in_one_schedule_does_not_stop_others(loop, clock, conn, fake,
     assert fake.sent != []
 
 
-def test_long_gap_between_ticks_does_not_skip_fires(loop, clock, conn):
+def test_short_gap_fires_every_due_schedule(loop, clock, conn):
+    add_sched(conn, 1, "06:30", name="A")
+    add_sched(conn, 2, "06:35", name="B")
+    clock.set(2026, 12, 7, 6, 29); loop.tick()
+    clock.set(2026, 12, 7, 6, 38)  # 9 minute gap, within GAP_COLLAPSE_SECONDS
+    assert loop.tick() == [1, 2]
+    assert not [e for e in events.recent(conn) if e["kind"] == "clock_jump"]
+
+
+def test_long_gap_collapses_to_latest_fire_per_schedule(loop, clock, conn):
     add_sched(conn, 1, "06:30")
     clock.set(2026, 12, 7, 6, 0); loop.tick()
     clock.set(2026, 12, 9, 7, 0)
-    assert loop.tick() == [1, 1, 1]
+    assert loop.tick() == [1]
+    jumps = [e for e in events.recent(conn) if e["kind"] == "clock_jump"]
+    assert len(jumps) == 1 and jumps[0]["ok"] == 1
+    assert jumps[0]["detail"].startswith("2 missed fires collapsed over")
+    assert len([e for e in events.recent(conn) if e["kind"] == "schedule_fired"]) == 1
+
+
+def test_long_gap_collapse_orders_by_time_and_keeps_latest_state(loop, clock, conn, fake):
+    add_sched(conn, 1, "06:00", action="off", scene_id=None, group_id=1, name="Off")
+    add_sched(conn, 2, "07:00", action="scene", scene_id=1, name="On")
+    clock.set(2026, 12, 7, 5, 0); loop.tick()
+    clock.set(2026, 12, 8, 8, 0)
+    assert loop.tick() == [1, 2]
+    assert fake.sent[-1].power is True
+
+
+def test_write_error_in_fire_does_not_refire_next_tick(loop, clock, conn, monkeypatch):
+    add_sched(conn, 1, "06:30")
+    clock.set(2026, 12, 7, 6, 29, 50); loop.tick()
+    clock.set(2026, 12, 7, 6, 30, 10)
+
+    def boom(*a, **k):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(events, "log", boom)
+    assert loop.tick() == [1]
+    clock.set(2026, 12, 7, 6, 30, 30)
+    assert loop.tick() == []
+
+
+def test_catch_up_end_state_error_does_not_stop_others(loop, clock, conn, fake, actions):
+    add_sched(conn, 1, "06:00", name="Bad")
+    add_sched(conn, 2, "07:00", name="Good")
+    real = actions.end_state
+
+    def end_state(s):
+        if s.id == 1:
+            raise RuntimeError("bad")
+        return real(s)
+
+    actions.end_state = end_state
+    clock.set(2026, 12, 7, 8, 0)
+    assert sorted(loop.catch_up()) == [1, 2]
+    assert fake.sent != []
 
 
 def test_fall_back_fires_once(loop, clock, conn):
@@ -171,10 +223,13 @@ def test_catch_up_between_fire_times_uses_earlier_state(loop, clock, conn, fake)
 
 
 def test_catch_up_ignores_fires_older_than_24_hours(loop, clock, conn, fake):
-    add_sched(conn, 1, "06:30", days=[0])  # Mondays only
-    clock.set(2026, 12, 9, 12, 0)  # Wednesday
+    add_sched(conn, 1, "12:00", days=[0])  # Mondays only; 2026-12-07 is a Monday
+    clock.set(2026, 12, 8, 12, 1)
     assert loop.catch_up() == []
     assert fake.sent == []
+    clock.set(2026, 12, 8, 11, 59)
+    assert sorted(loop.catch_up()) == [1, 2]
+    assert fake.sent != []
 
 
 def test_catch_up_then_first_tick_does_not_refire(loop, clock, conn):

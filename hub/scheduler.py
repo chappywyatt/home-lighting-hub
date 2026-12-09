@@ -12,7 +12,8 @@ from hub.models import ActionResult, Location, Schedule
 from hub.timing import next_fire, previous_fire
 
 TICK_SECONDS = 20
-_MAX_FIRES_PER_SCHEDULE = 1000  # cap per tick window
+GAP_COLLAPSE_SECONDS = 600  # longer gaps (clock jump, reboot) fire only the latest due fire
+_MAX_FIRES_PER_SCHEDULE = 1000  # safety cap per tick window; a warning is logged when hit
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +58,9 @@ class SchedulerLoop:
             if f.astimezone(timezone.utc) > last_u:
                 out.append(f)
             cursor = f
+        else:
+            log.warning("schedule %s hit the %d-fire cap in one tick window",
+                        s.id, _MAX_FIRES_PER_SCHEDULE)
         return out
 
     def _run_action(self, s: Schedule) -> ActionResult:
@@ -83,29 +87,46 @@ class SchedulerLoop:
         except Exception as e:  # one bad schedule must not stop the others
             log.exception("schedule %s failed", s.id)
             result, detail = "failed", f"{s.name}: {e}"
-        with self.conn:
-            self.conn.execute("UPDATE schedules SET last_result=? WHERE id=?", (result, s.id))
-        events.log(self.conn, "schedule_fired", ok=(result == "ok"), detail=detail,
-                   schedule_id=s.id)
+        try:
+            with self.conn:
+                self.conn.execute("UPDATE schedules SET last_result=? WHERE id=?", (result, s.id))
+            events.log(self.conn, "schedule_fired", ok=(result == "ok"), detail=detail,
+                       schedule_id=s.id)
+        except Exception:
+            log.exception("could not record result of schedule %s", s.id)
 
     def tick(self) -> list[int]:
         now = self.now()
         if self.last_tick is None:
             self.last_tick = now
             return []
+        last = self.last_tick
+        # Set first: a failure below must not make later ticks re-fire this window.
+        self.last_tick = now
+        collapse = (now - last).total_seconds() > GAP_COLLAPSE_SECONDS
         loc = self.loc_provider()
         due: list[tuple[datetime, int, Schedule]] = []
+        skipped = 0
         for s in load_schedules(self.conn):
             if not s.enabled:
                 continue
-            for f in self._due(s, self.last_tick, now, loc):
+            fires = self._due(s, last, now, loc)
+            if collapse and len(fires) > 1:
+                skipped += len(fires) - 1
+                fires = fires[-1:]
+            for f in fires:
                 due.append((f.astimezone(timezone.utc), s.id, s))
         due.sort(key=lambda t: (t[0], t[1]))
+        if skipped:
+            try:
+                events.log(self.conn, "clock_jump", ok=True,
+                           detail=f"{skipped} missed fires collapsed over {now - last}")
+            except Exception:
+                log.exception("could not log clock_jump")
         fired = []
         for _, sid, s in due:
             self._fire(s)
             fired.append(sid)
-        self.last_tick = now
         return fired
 
     def catch_up(self) -> list[int]:
@@ -121,7 +142,10 @@ class SchedulerLoop:
         prev.sort(key=lambda t: (t[0], t[1]))
         final = {}
         for _, _, s in prev:
-            final.update(self.actions.end_state(s))
+            try:
+                final.update(self.actions.end_state(s))
+            except Exception:
+                log.exception("catch-up could not evaluate schedule %s", s.id)
         sent = [i for i, state in final.items() if self.actions.set_device(i, state)]
         self.last_tick = now
         return sent
