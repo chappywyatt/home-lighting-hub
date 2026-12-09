@@ -1,7 +1,7 @@
 import logging
 import sqlite3
 import time
-from typing import Callable
+from typing import Callable, Hashable
 
 from hub import events
 from hub.devices.base import DeviceDriver, DeviceKeyInvalid, DeviceOffline
@@ -26,11 +26,15 @@ class DeviceManager:
 
     def __init__(self, conn: sqlite3.Connection,
                  driver_factory: Callable[[Device], DeviceDriver],
-                 sleep: Callable[[float], None] = time.sleep):
+                 sleep: Callable[[float], None] = time.sleep,
+                 ident: Callable[[Device], Hashable] | None = None):
+        """`ident(device)` adds to the cached driver's identity (e.g. a key fingerprint),
+        so a driver is rebuilt when anything it was built from changes."""
         self.conn = conn
         self.driver_factory = driver_factory
         self.sleep = sleep
-        self._drivers: dict[int, DeviceDriver] = {}
+        self.ident = ident
+        self._drivers: dict[int, tuple[Hashable, DeviceDriver]] = {}
 
     def list(self) -> list[Device]:
         rows = self.conn.execute(f"SELECT {_COLS} FROM devices ORDER BY id")
@@ -47,7 +51,8 @@ class DeviceManager:
         self._drivers.pop(device_id, None)
 
     def _driver(self, device: Device) -> DeviceDriver:
-        ident = (device.address, device.version)
+        ident = (device.address, device.version, device.kind,
+                 self.ident(device) if self.ident is not None else None)
         cached = self._drivers.get(device.id)
         if cached is not None and cached[0] == ident:
             return cached[1]

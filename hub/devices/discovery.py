@@ -74,7 +74,7 @@ def sync_keys(conn: sqlite3.Connection, cloud=None) -> list[dict]:
         what = result.get("Error", "unknown error") if isinstance(result, dict) else "unexpected reply"
         raise CloudError(f"Tuya cloud error: {what}")
 
-    synced, changed = [], []
+    synced, keyed = [], []
     for d in result:
         if not isinstance(d, dict) or not d.get("id"):
             continue
@@ -83,15 +83,16 @@ def sync_keys(conn: sqlite3.Connection, cloud=None) -> list[dict]:
                        "category": str(d.get("category") or "")})
         key = d.get("key") or d.get("local_key")
         if key:
-            old = secrets_store.local_key(tuya_id)
-            if old != key:
+            if secrets_store.local_key(tuya_id) != key:
                 secrets_store.set_local_key(tuya_id, key)
-                changed.append(tuya_id)
+            keyed.append(tuya_id)
     _save_synced(conn, synced)
-    if changed:
+    # Every device the cloud gave a key for gets another chance, changed or not: a
+    # device may have been flagged by a manager that still held a stale driver.
+    if keyed:
         with conn:
             conn.executemany("UPDATE devices SET needs_key=0 WHERE tuya_id=?",
-                             [(t,) for t in changed])
+                             [(t,) for t in keyed])
     return synced
 
 

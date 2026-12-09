@@ -8,9 +8,9 @@ on the home network at `http://<board-ip>:8080`. It is not reachable from outsid
 
 Run these on the board, in order.
 
-1. Check the board can run the hub's dependencies (first time only):
-   `bash scripts/board_check.sh` (it should end with `BOARD OK`).
-2. Get the code: `git clone <repository-url> home-lighting-hub && cd home-lighting-hub`
+1. Get the code: `git clone <repository-url> home-lighting-hub && cd home-lighting-hub`
+2. Check the board can run the hub's dependencies (first time only):
+   `sudo bash scripts/board_check.sh` (it should end with `BOARD OK`).
 3. Install: `sudo scripts/install.sh`
    (creates the `lighthub` user, `/var/lib/lighting-hub`, the virtualenv in
    `/opt/lighting-hub`, and the systemd service and daily backup timer).
@@ -51,8 +51,11 @@ sudo scripts/install.sh
 ## Refreshing keys after re-pairing a device
 
 Re-pairing a device in Smart Life changes its local key. In the app, open Settings and
-tap **Sync from Smart Life** again; devices marked "needs key refresh" recover on the next
-command. Run the hardware check afterwards.
+tap **Sync from Smart Life** again. Sync saves the new keys and clears "needs key refresh"
+on every device the cloud returned a key for; the hub uses the new key from the next
+command on, including for schedules and fades. If a device still shows "needs key refresh"
+after a sync, the cloud has not seen the re-pairing yet: wait a minute and sync again.
+Run the hardware check afterwards.
 
 ## Backups and restore
 
@@ -73,8 +76,9 @@ The Tuya keys are in `secrets.json` in the same directory and are not part of th
 
 ## Deploying to the board (checklist for Matt)
 
-- [ ] `bash scripts/board_check.sh` ends with `BOARD OK` and shows the clock as synchronized.
-- [ ] `git clone` the repository, then `sudo scripts/install.sh` finishes with `Open http://...`.
+- [ ] `git clone` the repository and `cd` into it.
+- [ ] `sudo bash scripts/board_check.sh` ends with `BOARD OK` and shows the clock as synchronized.
+- [ ] `sudo scripts/install.sh` finishes with `Open http://...`.
 - [ ] `systemctl status lighting-hub` shows `active (running)`.
 - [ ] Complete the first-time setup above.
 - [ ] `python3 scripts/hardware_check.py` prints `PASS` for both strip controllers and all four plugs.

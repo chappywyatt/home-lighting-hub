@@ -1,4 +1,5 @@
 """Service entry point: wires the real parts, starts background threads, serves HTTP."""
+import hashlib
 import logging
 import os
 import threading
@@ -32,6 +33,16 @@ def driver_factory(device: Device) -> TinyTuyaDriver:
     return TinyTuyaDriver(device, key)
 
 
+def key_fingerprint(device: Device) -> str | None:
+    """Cache identity for a device's local key (in memory only; never logged or stored)."""
+    key = secrets_store.local_key(device.tuya_id)
+    return hashlib.sha256(key.encode()).hexdigest() if key else None
+
+
+def make_manager(conn) -> DeviceManager:
+    return DeviceManager(conn, driver_factory, ident=key_fingerprint)
+
+
 def loc_provider() -> Location:
     conn = db.connect()
     try:
@@ -42,7 +53,7 @@ def loc_provider() -> Location:
 
 def _run_scheduler(fades: FadeEngine, stop: threading.Event) -> None:
     conn = db.connect()
-    actions = Actions(conn, DeviceManager(conn, driver_factory), fades)
+    actions = Actions(conn, make_manager(conn), fades)
     loop = SchedulerLoop(conn, actions, loc_provider, lambda: datetime.now(timezone.utc))
     events.log(conn, "hub_started", True)
     try:
@@ -60,13 +71,13 @@ def main() -> None:
 
     stop = threading.Event()
     fade_conn = db.connect(check_same_thread=False)  # Ruling R10
-    fades = FadeEngine(DeviceManager(fade_conn, driver_factory))
+    fades = FadeEngine(make_manager(fade_conn))
     threading.Thread(target=fades.run_forever, args=(stop,), name="fades", daemon=True).start()
     threading.Thread(target=_run_scheduler, args=(fades, stop), name="scheduler",
                      daemon=True).start()
 
     app = create_app(lambda: db.connect(check_same_thread=False),
-                     lambda c: DeviceManager(c, driver_factory),
+                     make_manager,
                      fades, discovery, loc_provider, static_dir=STATIC_DIR)
     try:
         uvicorn.run(app, host="0.0.0.0", port=8080)

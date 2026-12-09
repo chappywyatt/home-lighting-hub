@@ -62,14 +62,17 @@ def test_classify_known_and_unknown():
     assert discovery.classify("wg2") == "unsupported"
 
 
-def test_sync_clears_needs_key_when_key_changed(conn, creds, add_device):
+def test_sync_clears_needs_key_for_every_synced_device_with_a_key(conn, creds, add_device):
     secrets_store.set_local_key("tuya1", "old")
     secrets_store.set_local_key("tuya2", "same")
     add_device(id=1, needs_key=1)
     add_device(id=2, needs_key=1)
-    sync([cloud_dev("tuya1", "A", "new", "dj"), cloud_dev("tuya2", "B", "same", "dj")])
+    add_device(id=3, needs_key=1)  # synced without a key
+    add_device(id=4, needs_key=1)  # not in the cloud reply
+    sync([cloud_dev("tuya1", "A", "new", "dj"), cloud_dev("tuya2", "B", "same", "dj"),
+          cloud_dev("tuya3", "C", "", "dj")])
     rows = {r["id"]: r["needs_key"] for r in conn.execute("SELECT id, needs_key FROM devices")}
-    assert rows == {1: 0, 2: 1}
+    assert rows == {1: 0, 2: 0, 3: 1, 4: 1}
 
 
 def test_candidates_excludes_added(conn, creds, add_device):

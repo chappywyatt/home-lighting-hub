@@ -153,3 +153,28 @@ def test_white_light_gets_color_converted_to_white(conn, sleeps, add_device, fak
     m = _mgr(conn, sleeps, lambda d: fakes.setdefault(d.id, FakeDriver(d.kind)))
     m.send(1, LightState(power=True, mode="color", hue=120, sat=100, brightness=40))
     assert fakes[1].sent[-1] == LightState(power=True, mode="white", brightness=40)
+
+
+def test_driver_rebuilt_when_kind_changes(conn, sleeps, add_device):
+    from hub.devices.fake import FakeDriver
+    add_device(id=1)
+    built = []
+    m = _mgr(conn, sleeps, lambda d: built.append(d.kind) or FakeDriver(d.kind))
+    m.send(1, LightState(power=True))
+    conn.execute("UPDATE devices SET kind='white_light' WHERE id=1")
+    m.send(1, LightState(power=True))
+    assert built == ["color_light", "white_light"]
+
+
+def test_driver_rebuilt_when_ident_changes(conn, sleeps, add_device):
+    from hub.devices.fake import FakeDriver
+    from hub.devices.manager import DeviceManager
+    add_device(id=1)
+    built, fp = [], {"v": "a"}
+    m = DeviceManager(conn, lambda d: built.append(1) or FakeDriver(d.kind),
+                      sleep=sleeps.append, ident=lambda d: fp["v"])
+    m.send(1, LightState(power=True))
+    m.send(1, LightState(power=True))
+    fp["v"] = "b"
+    m.send(1, LightState(power=True))
+    assert len(built) == 2
