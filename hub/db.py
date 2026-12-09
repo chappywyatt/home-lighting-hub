@@ -32,10 +32,12 @@ SEED_SETTINGS = [
 ]
 
 
-def connect(path: Path | None = None) -> sqlite3.Connection:
+def connect(path: Path | None = None, *, check_same_thread: bool = True) -> sqlite3.Connection:
+    """Open the hub database. Pass check_same_thread=False only when the caller
+    serialises use across threads itself (Ruling R10; per-request web connections)."""
     path = Path(path) if path is not None else config.DB_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")

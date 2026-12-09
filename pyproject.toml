@@ -10,10 +10,10 @@ requires-python = ">=3.11"
 dependencies = ["fastapi", "uvicorn", "tinytuya", "astral", "cryptography"]
 
 [project.optional-dependencies]
-dev = ["pytest", "httpx"]
+dev = ["pytest", "httpx2"]
 
 [tool.setuptools]
-packages = ["hub", "hub.devices"]
+packages = ["hub", "hub.devices", "hub.api"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
