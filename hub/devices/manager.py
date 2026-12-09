@@ -87,7 +87,9 @@ class DeviceManager:
         events.log(self.conn, "key_invalid", False,
                    detail=f"{device.name}: local key rejected", device_id=device.id)
 
-    def send(self, device_id: int, state: LightState) -> bool:
+    def send(self, device_id: int, state: LightState, retry: bool = True) -> bool:
+        """Send `state`. With retry=False, one attempt and no backoff (fade steps:
+        a missed step is followed by the next one)."""
         device = self.get(device_id)
         if device.kind == "unsupported" or device.needs_key:
             return False
@@ -98,7 +100,7 @@ class DeviceManager:
         driver = self._build(device)
         if driver is None:
             return False
-        delays = (None, *self.RETRY_DELAYS)
+        delays = (None, *self.RETRY_DELAYS) if retry else (None,)
         last_error = ""
         for delay in delays:
             if delay is not None:

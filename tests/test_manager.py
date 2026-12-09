@@ -178,3 +178,11 @@ def test_driver_rebuilt_when_ident_changes(conn, sleeps, add_device):
     fp["v"] = "b"
     m.send(1, LightState(power=True))
     assert len(built) == 2
+
+
+def test_send_without_retry_tries_once_and_does_not_sleep(mgr, fake, sleeps):
+    fake.fail_next = 1
+    assert mgr.send(1, LightState(power=True), retry=False) is False
+    assert sleeps == [] and mgr.get(1).online is False
+    assert mgr.send(1, LightState(power=True), retry=False) is True
+    assert mgr.get(1).online is True

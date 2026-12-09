@@ -63,3 +63,21 @@ def test_unreachable_hub_exits_1():
     r = run("--url", "http://127.0.0.1:1")
     assert r.returncode == 1
     assert "FAIL" in r.stderr or "FAIL" in r.stdout
+
+
+def test_default_timeout_allows_slow_offline_devices(monkeypatch):
+    import importlib.util
+    import pathlib
+    path = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "hardware_check.py"
+    spec = importlib.util.spec_from_file_location("hardware_check_t", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    seen = {}
+
+    def urlopen(req, timeout):
+        seen["timeout"] = timeout
+        raise OSError("stop")
+
+    monkeypatch.setattr(mod.urllib.request, "urlopen", urlopen)
+    assert mod.main([]) == 1
+    assert seen["timeout"] == 600

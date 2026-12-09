@@ -29,6 +29,12 @@ class TinyTuyaDriver:
         self._dev = cls(device.tuya_id, device.address, local_key)
         self._dev.set_version(float(device.version))
         self._dev.set_socketTimeout(SOCKET_TIMEOUT)
+        # DeviceManager owns retries and backoff; tinytuya's own (5 connects x 5 s
+        # by default, plus payload re-sends) would stack under them.
+        self._dev.set_socketRetryLimit(1)
+        self._dev.set_socketRetryDelay(1)
+        if hasattr(self._dev, "set_sendRetryLimit"):
+            self._dev.set_sendRetryLimit(0)
 
     def _call(self, fn, *args, **kwargs):
         try:

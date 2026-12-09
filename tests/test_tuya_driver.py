@@ -24,6 +24,10 @@ def test_setup(bulb, monkeypatch):
     TinyTuyaDriver(dev(), "key")
     bulb.set_version.assert_called_with(3.3)
     bulb.set_socketTimeout.assert_called_with(5)
+    # The manager owns retries: tinytuya makes one connection attempt, sends once.
+    bulb.set_socketRetryLimit.assert_called_with(1)
+    bulb.set_socketRetryDelay.assert_called_with(1)
+    bulb.set_sendRetryLimit.assert_called_with(0)
 
 
 def test_color_maps_to_hsv(bulb):

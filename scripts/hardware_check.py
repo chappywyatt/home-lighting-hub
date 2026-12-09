@@ -11,6 +11,8 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--url", default="http://127.0.0.1:8080", help="hub base URL")
     p.add_argument("--pin", help="hub PIN, if one is set")
+    p.add_argument("--timeout", type=float, default=600,
+                   help="seconds to wait for the hub (offline devices are retried; default 600)")
     args = p.parse_args(argv)
 
     req = urllib.request.Request(args.url.rstrip("/") + "/api/hardware-check", data=b"",
@@ -18,7 +20,7 @@ def main(argv=None) -> int:
     if args.pin:
         req.add_header("X-Hub-Pin", args.pin)
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with urllib.request.urlopen(req, timeout=args.timeout) as resp:
             results = json.load(resp)
     except (urllib.error.URLError, OSError, ValueError) as e:
         print(f"FAIL hardware check request: {e}", file=sys.stderr)
