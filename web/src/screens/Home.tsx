@@ -32,6 +32,7 @@ export default function Home({ onOpenRoom }: Props) {
   const [alerts, setAlerts] = useState<HubEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [clockSynced, setClockSynced] = useState<boolean | null>(null);
   // Alerts dismissed here stay hidden even if a poll started before the ack.
   const dismissed = useRef(new Set<number>());
 
@@ -41,6 +42,7 @@ export default function Home({ onOpenRoom }: Props) {
       setGroups(g);
       setDevices(d);
       setAlerts(s.alerts.filter((a) => !dismissed.current.has(a.id)));
+      setClockSynced(s.clock_synced);
       setError(null);
     } catch (e) {
       setError(errorMessage(e));
@@ -105,6 +107,11 @@ export default function Home({ onOpenRoom }: Props) {
         <h1>Home</h1>
       </header>
 
+      {clockSynced === false && (
+        <p className="status-line status-error" role="alert">
+          The hub's clock isn't synced; schedules may run at the wrong time
+        </p>
+      )}
       <AlertBanner alerts={alerts} onDismiss={dismiss} />
       {error && <p className="status-line status-error">{error}</p>}
       {notice && <p className="status-line">{notice}</p>}

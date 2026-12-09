@@ -43,7 +43,12 @@ const groups: Group[] = [
   { id: 2, name: "Bedroom" },
 ];
 
-const quietStatus: Status = { alerts: [], fading: [], time: "2026-12-09T20:00:00-05:00" };
+const quietStatus: Status = {
+  alerts: [],
+  fading: [],
+  time: "2026-12-09T20:00:00-05:00",
+  clock_synced: true,
+};
 
 beforeEach(() => {
   vi.mocked(api.getGroups).mockResolvedValue(groups);
@@ -60,6 +65,21 @@ beforeEach(() => {
 });
 
 describe("Home", () => {
+  it("warns when the hub's clock is not synced", async () => {
+    vi.mocked(api.getStatus).mockResolvedValue({ ...quietStatus, clock_synced: false });
+    render(<Home onOpenRoom={() => {}} />);
+    expect(
+      await screen.findByText("The hub's clock isn't synced; schedules may run at the wrong time"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no clock warning when sync is unknown or fine", async () => {
+    vi.mocked(api.getStatus).mockResolvedValue({ ...quietStatus, clock_synced: null });
+    render(<Home onOpenRoom={() => {}} />);
+    await screen.findAllByRole("heading", { level: 2 });
+    expect(screen.queryByText(/clock isn't synced/)).not.toBeInTheDocument();
+  });
+
   it("lists rooms with Ungrouped last and toggling a room calls setGroupPower", async () => {
     const user = userEvent.setup();
     render(<Home onOpenRoom={() => {}} />);

@@ -56,7 +56,8 @@ def status(ctx: Ctx = Depends(get_ctx)):
               if e["kind"] != "command_failed"]
     return {"alerts": [_event_out(e) for e in alerts],
             "fading": sorted(ctx.fades.active()),
-            "time": datetime.now(ZoneInfo(loc.tz)).isoformat()}
+            "time": datetime.now(ZoneInfo(loc.tz)).isoformat(),
+            "clock_synced": ctx.clock_synced()}
 
 
 @router.get("/events")

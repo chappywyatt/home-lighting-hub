@@ -111,6 +111,7 @@ export interface Status {
   alerts: HubEvent[]; // unacknowledged failures, newest first
   fading: number[]; // device ids with an active fade
   time: string; // ISO 8601, hub local time
+  clock_synced: boolean | null; // NTP sync; null when the hub can't tell
 }
 
 export interface TuyaCloud {

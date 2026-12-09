@@ -25,6 +25,7 @@ class Ctx:
     fades: FadeEngine
     discovery: Any
     loc_provider: Callable[[], Location]
+    clock_synced: Callable[[], bool | None]
 
 
 def get_ctx(request: Request) -> Iterator[Ctx]:
@@ -33,7 +34,7 @@ def get_ctx(request: Request) -> Iterator[Ctx]:
     try:
         manager = hub.manager_factory(conn)
         yield Ctx(conn, manager, Actions(conn, manager, hub.fades), hub.fades,
-                  hub.discovery, hub.loc_provider)
+                  hub.discovery, hub.loc_provider, hub.clock_synced)
     finally:
         conn.close()
 

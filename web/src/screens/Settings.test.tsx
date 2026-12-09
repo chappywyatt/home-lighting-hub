@@ -14,6 +14,7 @@ vi.mock("../api", async (importOriginal) => {
     getGroups: vi.fn(),
     getSettings: vi.fn(),
     getEvents: vi.fn(),
+    getStatus: vi.fn(),
     syncDevices: vi.fn(),
     addDevice: vi.fn(),
     updateDevice: vi.fn(),
@@ -76,6 +77,12 @@ beforeEach(() => {
   vi.mocked(api.getGroups).mockResolvedValue([]);
   vi.mocked(api.getSettings).mockResolvedValue(settings);
   vi.mocked(api.getEvents).mockResolvedValue([]);
+  vi.mocked(api.getStatus).mockResolvedValue({
+    alerts: [],
+    fading: [],
+    time: "2026-12-09T20:07:00-05:00",
+    clock_synced: true,
+  });
   vi.mocked(api.syncDevices).mockResolvedValue([lamp, gateway, away]);
   vi.mocked(api.addDevice).mockResolvedValue(added);
 });
@@ -191,5 +198,11 @@ describe("Settings", () => {
     await user.click(within(row).getByRole("button", { name: "Delete room and schedules" }));
     expect(api.deleteGroup).toHaveBeenLastCalledWith(3, true);
     expect(screen.queryByRole("group", { name: "Bedroom" })).not.toBeInTheDocument();
+  });
+
+  it("shows the hub's current time", async () => {
+    render(<Settings />);
+    const location = await screen.findByRole("region", { name: "Location" });
+    expect(await within(location).findByText(/Hub time: .*8:07/)).toBeInTheDocument();
   });
 });

@@ -11,6 +11,7 @@ import {
   getEvents,
   getGroups,
   getSettings,
+  getStatus,
   hardwareCheck,
   renameGroup,
   saveSettings,
@@ -887,10 +888,23 @@ function EventLog() {
 
 // --- screen ----------------------------------------------------------------------
 
+/** The hub's clock as a wall time in the hub's timezone. */
+function formatHubTime(iso: string, tz: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const opts: Intl.DateTimeFormatOptions = { weekday: "short", hour: "numeric", minute: "2-digit" };
+  try {
+    return d.toLocaleString([], { ...opts, timeZone: tz });
+  } catch {
+    return d.toLocaleString([], opts);
+  }
+}
+
 export default function Settings({ focus }: { focus?: SettingsFocus | null }) {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
   const [settings, setSettings] = useState<SettingsT | null>(null);
+  const [hubTime, setHubTime] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const addRef = useRef<HTMLDivElement>(null);
 
@@ -908,6 +922,9 @@ export default function Settings({ focus }: { focus?: SettingsFocus | null }) {
     getSettings()
       .then(setSettings)
       .catch((e: unknown) => setError(errorMessage(e)));
+    getStatus()
+      .then((s) => setHubTime(s.time))
+      .catch(() => setHubTime(null)); // the time line is optional
   }, [loadDevices]);
 
   const loaded = devices !== null;
@@ -961,6 +978,9 @@ export default function Settings({ focus }: { focus?: SettingsFocus | null }) {
       </Section>
 
       <Section id="location" title="Location">
+        {settings && hubTime && (
+          <p className="muted small">Hub time: {formatHubTime(hubTime, settings.tz)}</p>
+        )}
         {settings ? (
           <Location settings={settings} onSaved={setSettings} />
         ) : (

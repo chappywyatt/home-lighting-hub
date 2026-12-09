@@ -55,10 +55,12 @@ def hub(conn, fakes, sleeps, disc, static_dir):
     fade_conn = db.connect(check_same_thread=False)
     fades = FadeEngine(manager_factory(fade_conn))
     from hub.api.app import create_app
+    clock = {"synced": True}
     app = create_app(lambda: db.connect(check_same_thread=False), manager_factory, fades,
-                     disc, loc_provider, static_dir=static_dir)
+                     disc, loc_provider, static_dir=static_dir,
+                     clock_synced=lambda: clock["synced"])
     with TestClient(app) as client:
-        yield SimpleNamespace(client=client, fades=fades, fakes=fakes, conn=conn)
+        yield SimpleNamespace(client=client, fades=fades, fakes=fakes, conn=conn, clock=clock)
     fade_conn.close()
 
 
@@ -364,6 +366,14 @@ def test_status_lists_unacknowledged_failures_then_ack_clears(client, conn):
     assert client.post(f"/api/events/{fid}/ack").status_code == 204
     assert client.get("/api/status").json()["alerts"] == []
     assert client.post("/api/events/999/ack").status_code == 404
+
+
+def test_status_reports_clock_sync(client, hub):
+    assert client.get("/api/status").json()["clock_synced"] is True
+    hub.clock["synced"] = False
+    assert client.get("/api/status").json()["clock_synced"] is False
+    hub.clock["synced"] = None
+    assert client.get("/api/status").json()["clock_synced"] is None
 
 
 def test_command_failed_alone_is_not_a_status_alert(client, conn):

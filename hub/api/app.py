@@ -13,6 +13,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from hub.clock import ClockStatus
 from hub.api import routes_devices, routes_groups, routes_scenes, routes_schedules, routes_system
 from hub.devices.manager import DeviceManager
 from hub.fades import FadeEngine
@@ -26,10 +27,13 @@ def create_app(conn_factory: Callable[[], sqlite3.Connection],
                fades: FadeEngine,
                discovery: Any,
                loc_provider: Callable[[], Location],
-               *, static_dir: Path | None = None) -> FastAPI:
+               *, static_dir: Path | None = None,
+               clock_synced: Callable[[], bool | None] | None = None) -> FastAPI:
+    """`clock_synced()` reports NTP sync for /api/status (default: timedatectl, cached)."""
     app = FastAPI(title="Lighting hub", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.hub = SimpleNamespace(conn_factory=conn_factory, manager_factory=manager_factory,
-                                    fades=fades, discovery=discovery, loc_provider=loc_provider)
+                                    fades=fades, discovery=discovery, loc_provider=loc_provider,
+                                    clock_synced=clock_synced or ClockStatus())
 
     def pin_ok(pin: str | None) -> bool:
         conn = conn_factory()
