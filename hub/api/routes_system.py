@@ -50,7 +50,8 @@ def _event_out(e: dict) -> dict:
 @router.get("/status")
 def status(ctx: Ctx = Depends(get_ctx)):
     loc = ctx.loc_provider()
-    # Per-device command_failed stays in the event log; the schedule's own failure is the alert.
+    # Per-device command_failed stays in the event log; the schedule's own failure, a
+    # fade_failed or a catch_up failure is the alert (Ruling R16).
     alerts = [e for e in events.unacknowledged_failures(ctx.conn)
               if e["kind"] != "command_failed"]
     return {"alerts": [_event_out(e) for e in alerts],

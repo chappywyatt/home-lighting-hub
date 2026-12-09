@@ -57,7 +57,10 @@ class Actions:
             for d in self._group_devices(group_id)
         })
 
-    def fade_to_scene(self, scene_id: int, minutes: int) -> ActionResult:
+    def fade_to_scene(self, scene_id: int, minutes: int,
+                      schedule_id: int | None = None) -> ActionResult:
+        """Plugs switch now; lights start fading. Lights that fail later during the
+        fade are reported by the FadeEngine (fade_failed event, schedule last_result)."""
         result = ActionResult(ok=[], failed=[])
         light_targets: dict[int, LightState] = {}
         for device_id, state in self._scene_states(scene_id).items():
@@ -69,7 +72,7 @@ class Actions:
             else:
                 light_targets[device_id] = state
         if light_targets:
-            self.fades.start(light_targets, minutes)
+            self.fades.start(light_targets, minutes, schedule_id=schedule_id)
             result.ok.extend(light_targets)
         return result
 

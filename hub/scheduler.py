@@ -69,7 +69,7 @@ class SchedulerLoop:
         if s.action in ("on", "off"):
             return self.actions.set_group_power(s.group_id, s.action == "on")
         if s.action == "fade":
-            return self.actions.fade_to_scene(s.scene_id, s.fade_minutes)
+            return self.actions.fade_to_scene(s.scene_id, s.fade_minutes, schedule_id=s.id)
         raise ValueError(f"unknown action: {s.action}")
 
     def _device_names(self, ids: list[int]) -> str:
@@ -146,7 +146,15 @@ class SchedulerLoop:
                 final.update(self.actions.end_state(s))
             except Exception:
                 log.exception("catch-up could not evaluate schedule %s", s.id)
-        sent = [i for i, state in final.items() if self.actions.set_device(i, state)]
+        sent, failed = [], []
+        for i, state in final.items():
+            (sent if self.actions.set_device(i, state) else failed).append(i)
+        if failed:
+            try:
+                events.log(self.conn, "catch_up", ok=False,
+                           detail=f"Catch-up after restart: failed: {self._device_names(failed)}")
+            except Exception:
+                log.exception("could not log catch-up failure")
         self.last_tick = now
         return sent
 

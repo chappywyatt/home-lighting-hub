@@ -21,7 +21,7 @@ TZ = ZoneInfo("America/New_York")
 
 
 @pytest.fixture
-def system(conn, fakes, add_device):
+def system(conn, fakes, add_device, fade_clock):
     add_device(id=1, kind="color_light")
     add_device(id=2, kind="color_light")
     now = {"t": datetime(2026, 6, 15, 18, 0, tzinfo=TZ)}
@@ -42,19 +42,20 @@ def system(conn, fakes, add_device):
             c.close()
 
     fade_conn = db.connect(check_same_thread=False)
-    fades = FadeEngine(manager_factory(fade_conn))
+    fades = FadeEngine(manager_factory(fade_conn), clock=fade_clock)
     sched_conn = db.connect()
     loop = SchedulerLoop(sched_conn, Actions(sched_conn, manager_factory(sched_conn), fades),
                          loc_provider, lambda: now["t"])
     app = create_app(lambda: db.connect(check_same_thread=False), manager_factory, fades,
                      discovery, loc_provider)
     with TestClient(app) as client:
-        yield SimpleNamespace(client=client, fakes=fakes, loop=loop, now=now)
+        yield SimpleNamespace(client=client, fakes=fakes, loop=loop, now=now, fades=fades,
+                              fade_clock=fade_clock)
     sched_conn.close()
     fade_conn.close()
 
 
-def _setup_schedule(s):
+def _setup_schedule(s, action="scene", fade_minutes=0):
     c = s.client
     gid = c.post("/api/groups", json={"name": "Living room"}).json()["id"]
     for d in (1, 2):
@@ -69,8 +70,8 @@ def _setup_schedule(s):
     fire = (s.now["t"] + timedelta(minutes=1)).strftime("%H:%M")
     sched = c.post("/api/schedules", json={
         "name": "Evening lights", "enabled": True, "trigger": "fixed", "time": fire,
-        "offset_min": 0, "days": [0, 1, 2, 3, 4, 5, 6], "action": "scene",
-        "scene_id": scene["id"], "group_id": None, "fade_minutes": 0}).json()
+        "offset_min": 0, "days": [0, 1, 2, 3, 4, 5, 6], "action": action,
+        "scene_id": scene["id"], "group_id": None, "fade_minutes": fade_minutes}).json()
     s.loop.tick()  # sets last_tick
     s.now["t"] += timedelta(minutes=2)
     return sched
@@ -96,3 +97,52 @@ def test_offline_light_gives_partial_and_one_alert(system):
     alerts = system.client.get("/api/status").json()["alerts"]
     assert [a["kind"] for a in alerts] == ["schedule_fired"]
     assert "Evening lights" in alerts[0]["detail"]
+
+
+def _run_fades(s, seconds=120):
+    from hub.fades import STEP_SECONDS
+    for _ in range(seconds // STEP_SECONDS):
+        s.fade_clock.t += STEP_SECONDS
+        s.fades.advance()
+
+
+def test_scheduled_fade_with_offline_light_gives_partial_and_one_alert(system):
+    sched = _setup_schedule(system, action="fade", fade_minutes=1)
+    system.fakes[2].fail_next = 99
+    assert system.loop.tick() == [sched["id"]]
+    _run_fades(system)
+    assert system.fades.active() == set()
+    assert system.fakes[1].state == LightState(True, "white", brightness=60, temp=30)
+    assert system.client.get("/api/schedules").json()[0]["last_result"] == "partial"
+    alerts = system.client.get("/api/status").json()["alerts"]
+    assert [(a["kind"], a["schedule_id"], a["device_id"]) for a in alerts] == [
+        ("fade_failed", sched["id"], 2)]
+    assert "Device 2" in alerts[0]["detail"]
+
+
+def test_scheduled_fade_with_every_light_offline_is_failed(system):
+    sched = _setup_schedule(system, action="fade", fade_minutes=1)
+    system.fakes[1].fail_next = 99
+    system.fakes[2].fail_next = 99
+    system.loop.tick()
+    _run_fades(system)
+    assert system.client.get("/api/schedules").json()[0]["last_result"] == "failed"
+    alerts = system.client.get("/api/status").json()["alerts"]
+    assert sorted((a["kind"], a["device_id"]) for a in alerts) == [
+        ("fade_failed", 1), ("fade_failed", 2)]
+    assert all(a["schedule_id"] == sched["id"] for a in alerts)
+
+
+def test_catch_up_failure_gives_one_alert_naming_the_light(system):
+    _setup_schedule(system)
+    system.fakes[2].fail_next = 99
+    assert system.loop.catch_up() == [1]
+    alerts = system.client.get("/api/status").json()["alerts"]
+    assert [a["kind"] for a in alerts] == ["catch_up"]
+    assert "Device 2" in alerts[0]["detail"] and "Device 1" not in alerts[0]["detail"]
+
+
+def test_catch_up_success_logs_no_alert(system):
+    _setup_schedule(system)
+    assert sorted(system.loop.catch_up()) == [1, 2]
+    assert system.client.get("/api/status").json()["alerts"] == []

@@ -256,3 +256,13 @@ def test_run_forever_ticks_and_survives_exceptions(loop, monkeypatch):
     monkeypatch.setattr("hub.scheduler.TICK_SECONDS", 0)
     loop.run_forever(stop)
     assert len(calls) == 2
+
+
+def test_fade_schedule_passes_its_id_to_the_fade(loop, clock, conn, actions, monkeypatch):
+    add_sched(conn, 4, "06:30", action="fade", fade=5)
+    seen = []
+    monkeypatch.setattr(actions.fades, "start",
+                        lambda targets, minutes, schedule_id=None: seen.append(schedule_id))
+    clock.set(2026, 12, 7, 6, 29, 50); loop.tick()
+    clock.set(2026, 12, 7, 6, 30, 10); assert loop.tick() == [4]
+    assert seen == [4]

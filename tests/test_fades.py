@@ -230,3 +230,49 @@ def test_run_forever_advances_until_stopped(engine, monkeypatch):
     engine.run_forever(FakeStop())
     assert calls == [fades.STEP_SECONDS, "adv", fades.STEP_SECONDS, "adv",
                      fades.STEP_SECONDS, "adv", fades.STEP_SECONDS]
+
+
+def _events(conn, kind):
+    return [dict(r) for r in conn.execute(
+        "SELECT * FROM events WHERE kind=? ORDER BY id", (kind,))]
+
+
+def test_fade_failure_logs_event_without_schedule(engine, fake, tick, conn):
+    engine.start({1: T, 2: T}, minutes=1)
+    fake.fail_next = 99
+    for _ in range(3): tick(engine)
+    ev = _events(conn, "fade_failed")
+    assert [(e["ok"], e["device_id"], e["schedule_id"]) for e in ev] == [(0, 1, None)]
+    assert "Device 1" in ev[0]["detail"]
+
+
+def test_fade_failure_marks_schedule_partial_then_failed(engine, fakes, tick, conn):
+    with conn:
+        conn.execute("INSERT INTO schedules(id, name, trigger, time, days, action, last_result)"
+                     " VALUES (7, 'Wake', 'fixed', '06:30', '[0]', 'fade', 'ok')")
+    engine.manager.refresh(1); engine.manager.refresh(2)  # materialise both drivers
+    engine.start({1: T, 2: T}, minutes=1, schedule_id=7)
+    fakes[1].fail_next = 99
+    for _ in range(3): tick(engine)
+    last = lambda: conn.execute("SELECT last_result FROM schedules WHERE id=7").fetchone()[0]
+    assert last() == "partial"
+    fakes[2].fail_next = 99
+    for _ in range(3): tick(engine)
+    assert last() == "failed"
+    assert [e["schedule_id"] for e in _events(conn, "fade_failed")] == [7, 7]
+
+
+def test_failed_final_step_is_a_fade_failure(engine, fake, tick, conn):
+    engine.start({1: T}, minutes=0, schedule_id=None)
+    fake.fail_next = 1
+    tick(engine)
+    assert engine.active() == set() and len(_events(conn, "fade_failed")) == 1
+
+
+def test_cancelled_fade_is_not_a_failure(engine, fake, tick, conn):
+    engine.start({1: T}, minutes=1)
+    fake.fail_next = 1
+    tick(engine)
+    engine.cancel(1)
+    tick(engine)
+    assert _events(conn, "fade_failed") == []
