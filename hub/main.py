@@ -5,6 +5,7 @@ import os
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 import uvicorn
 
@@ -51,6 +52,21 @@ def loc_provider() -> Location:
         conn.close()
 
 
+def _guarded(name: str, target: Callable[[], None], stop: threading.Event,
+             exit: Callable[[int], None] = os._exit) -> None:
+    """Run a background thread's body; if it dies (or returns before `stop`), log it
+    and end the whole process non-zero so systemd restarts the hub."""
+    try:
+        target()
+    except BaseException:
+        log.exception("%s thread died; exiting so the service restarts", name)
+        exit(1)
+        return
+    if not stop.is_set():
+        log.error("%s thread stopped unexpectedly; exiting so the service restarts", name)
+        exit(1)
+
+
 def _run_scheduler(fades: FadeEngine, stop: threading.Event) -> None:
     conn = db.connect()
     actions = Actions(conn, make_manager(conn), fades)
@@ -73,9 +89,10 @@ def main() -> None:
     stop = threading.Event()
     fade_conn = db.connect(check_same_thread=False)  # Ruling R10
     fades = FadeEngine(make_manager(fade_conn))
-    threading.Thread(target=fades.run_forever, args=(stop,), name="fades", daemon=True).start()
-    threading.Thread(target=_run_scheduler, args=(fades, stop), name="scheduler",
-                     daemon=True).start()
+    threading.Thread(target=_guarded, name="fades", daemon=True,
+                     args=("fades", lambda: fades.run_forever(stop), stop)).start()
+    threading.Thread(target=_guarded, name="scheduler", daemon=True,
+                     args=("scheduler", lambda: _run_scheduler(fades, stop), stop)).start()
 
     app = create_app(lambda: db.connect(check_same_thread=False),
                      make_manager,
