@@ -13,7 +13,7 @@ dependencies = ["fastapi", "uvicorn", "tinytuya", "astral", "cryptography"]
 dev = ["pytest", "httpx"]
 
 [tool.setuptools]
-packages = ["hub"]
+packages = ["hub", "hub.devices"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
