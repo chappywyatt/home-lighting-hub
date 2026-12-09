@@ -1,1 +1,13 @@
 .superpowers/
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+node_modules/
+*.db
+*.db-wal
+*.db-shm
+secrets.json
+.env
+build/

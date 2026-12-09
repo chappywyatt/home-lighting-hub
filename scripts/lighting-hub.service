@@ -1,0 +1,20 @@
+[Unit]
+Description=Home lighting hub
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+User=lighthub
+Environment=HUB_DATA_DIR=/var/lib/lighting-hub
+Environment=HUB_STATIC_DIR=/opt/lighting-hub/web/dist
+WorkingDirectory=/var/lib/lighting-hub
+ExecStart=/opt/lighting-hub/venv/bin/python -m hub.main
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+ReadWritePaths=/var/lib/lighting-hub
+
+[Install]
+WantedBy=multi-user.target
