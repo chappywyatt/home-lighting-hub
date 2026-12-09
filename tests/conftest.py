@@ -75,3 +75,37 @@ def mgr_with_unsupported(make_mgr, add_device):
 def mgr_with_plug(make_mgr, add_device):
     add_device(id=1, kind="plug")
     return make_mgr()
+
+
+@pytest.fixture
+def engine(mgr, add_device):
+    from hub.fades import FadeEngine
+    add_device(id=2, kind="color_light")
+    return FadeEngine(mgr)
+
+
+@pytest.fixture
+def engine_with_plug(mgr_with_plug):
+    from hub.fades import FadeEngine
+    return FadeEngine(mgr_with_plug)
+
+
+SCENE_STATES = {
+    1: '{"brightness": 60, "hue": 0, "mode": "white", "power": true, "sat": 0, "temp": 30}',
+    2: '{"brightness": 40, "hue": 200, "mode": "color", "power": true, "sat": 50, "temp": 0}',
+}
+
+
+@pytest.fixture
+def actions(conn, mgr, engine, fakes):
+    """Group 1 holds color lights 1 and 2; scene 1 sets both. Drivers are materialised."""
+    from hub.actions import Actions
+    with conn:
+        conn.execute("INSERT INTO groups(id, name) VALUES (1, 'Living room')")
+        conn.execute("UPDATE devices SET group_id=1 WHERE id IN (1, 2)")
+        conn.execute("INSERT INTO scenes(id, name) VALUES (1, 'Evening')")
+        conn.executemany("INSERT INTO scene_states(scene_id, device_id, state) VALUES (1,?,?)",
+                         list(SCENE_STATES.items()))
+    mgr.refresh(1)
+    mgr.refresh(2)
+    return Actions(conn, mgr, engine)
